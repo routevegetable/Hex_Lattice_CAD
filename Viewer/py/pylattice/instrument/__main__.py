@@ -1,4 +1,10 @@
 # Waves effect
+import argparse
+
+parser = argparse.ArgumentParser(prog="python -m pylattice.instrument")
+parser.add_argument("--full-screen", action="store_true", help="open the UI window full screen")
+ARGS = parser.parse_args()
+
 from collections.abc import Iterable
 import gc
 import math
@@ -36,6 +42,7 @@ from pylattice.instrument.hardware import graph, lattice, midi
 from pylattice.instrument.console import Console
 from pylattice.instrument.patch import Patch
 from pylattice.instrument.types import Effect
+from pylattice.instrument.window import open_window
 
 
 class DumbEffect(Effect):
@@ -83,6 +90,7 @@ init_boom_zaps(graph, lattice)
 
 CONSOLE = Console(midi, FIELDS, OPERATORS, EFFECTS, BANK, spectrum)
 serve(CONSOLE)
+open_window("http://127.0.0.1:8800/mobile", full_screen=ARGS.full_screen)
 
 
 def load_preset(number: int):
@@ -131,6 +139,7 @@ while True:
             effect.render(now, lattice, graph)
         lattice.show()
 
+
     # Do GC every frame
     t1 = time.time_ns()
     dt_render = t1 - t0
@@ -156,7 +165,8 @@ while True:
     # To sec
     dt = (dt_render + dt_gc) / 1000000000
 
-    PERIOD = 0.005
+    #time.sleep(0.002)
+    PERIOD = 0.008
     if dt < PERIOD:
         # We rendered faster than period
         # Sleep for the rest of it
