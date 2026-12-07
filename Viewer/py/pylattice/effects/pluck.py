@@ -72,7 +72,7 @@ class WobbleNet(Effect):
         for edge in graph.edges():
             end = edge.ends()[0]
             amp = (amp_in.get(now, end) + amp_in.get(now, end.other())) / 2
-            wobble(now, lattice, end, p, amp, 0, self.hue.get(now, end), value.get(now, end), self.sat.get(now, end))
+            wobble(now, lattice, end.edge, p, amp, 0, self.hue.get(now, end), value.get(now, end), self.sat.get(now, end))
 
 class Pluck(Effect):
     """
@@ -108,7 +108,7 @@ class Pluck(Effect):
                     p = (period.get(now, end) + period.get(now, other)) / 2
                     p = 120
                     
-                    wobble(now, lattice, end, p, amp, 0, a_amp.get(now, end), value.get(now, end), 0.7)
+                    wobble(now, lattice, end.edge, p, amp, 0, a_amp.get(now, end), value.get(now, end), 0.7)
                     
         # B: Right Strings
         for tx in range(0, graph.width):
@@ -128,7 +128,7 @@ class Pluck(Effect):
                     # Average period too, between 1 and 500ms
                     p = 120
                     
-                    wobble(now, lattice, end, p, amp, 1, 0.5, value.get(now, end), 0.7)
+                    wobble(now, lattice, end.edge, p, amp, 1, 0.5, value.get(now, end), 0.7)
                     
         # C: Left Strings
         for tx in range(0, graph.width):
@@ -148,7 +148,7 @@ class Pluck(Effect):
                     # Average period too, between 1 and 500ms
                     p = 120
                     
-                    wobble(now, lattice, end, p, amp, 1, a_amp.get(now, end), value.get(now, end), 0.7)
+                    wobble(now, lattice, end.edge, p, amp, 1, a_amp.get(now, end), value.get(now, end), 0.7)
             
             
 

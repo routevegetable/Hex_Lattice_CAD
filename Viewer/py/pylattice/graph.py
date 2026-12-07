@@ -3,13 +3,22 @@
 Everything outside the app addresses LEDs in module/edge terms. This graph maps
 between tiles, edges, ends and vertices so higher-level (hex) authoring can be
 translated down to module edges.
+
+Every tile, edge, end and vertex is made once, when the Graph is, and handed
+out from then on: a ref is never built twice, so two refs to the same place are
+the same object. TILE holds the tiles; a tile owns its edges and vertices, and
+an edge owns its two ends. Equality and hashing are by identity - the dataclasses are
+eq=False, so they keep object's. The links between them -
+an end's other end and vertex, an edge's ends and vertices, a vertex's ends -
+are worked out up front, so walking the lattice reads attributes rather than
+building anything.
 """
 
 from __future__ import annotations
 
 import math
 from collections.abc import Generator, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, Dict, Tuple
 
@@ -30,11 +39,15 @@ class VertexClass(StrEnum):
     DEF = "DEF"
 
 
-@dataclass(frozen=True)
+@dataclass(slots=True, eq=False)
 class TileRef:
-    graph: Graph
+    """A tile. It owns its edges and vertices, keyed by class."""
+
+    graph: Graph = field(repr=False)
     x: int
     y: int
+    edges: Dict[EdgeClass, EdgeRef] = field(init=False, repr=False)
+    vertices: Dict[VertexClass, VertexRef] = field(init=False, repr=False)
 
     WIDTH: ClassVar[float] = 1.0
     HEIGHT: ClassVar[float] = 1.732
@@ -46,65 +59,25 @@ class TileRef:
     ORIGIN_OFFSET_Y: ClassVar[float] = 2 * RADIUS
 
     @staticmethod
-    def from_xy(graph: Graph, x: int, y: int) -> "TileRef":
-        return TileRef(graph, x, y)
-
-    @staticmethod
-    def from_physical(x: float, y: float) -> "TileRef":
+    def from_physical(graph: Graph, x: float, y: float) -> "TileRef":
         """Inverse of physical(). Note the box it floors into is measured from
         the hex center, not the tile corner, so only exact centers round-trip."""
-        return TileRef.from_xy(
+        return graph.TILE[
             math.floor((x - TileRef.ORIGIN_OFFSET_X) / TileRef.WIDTH),
             math.floor((y - TileRef.ORIGIN_OFFSET_Y) / TileRef.HEIGHT),
-        )
-
-    @property
-    def tile(self):
-        """The tile this is on - which is itself, since a vertex, an edge and
-        an end are all a tile with something extra said about them. Here so
-        that `end.tile.x` still reads the way it always did."""
-        return self
-
-    def _at(self, x: int, y: int) -> "TileRef":
-        """This same thing at another position. Each class overrides it,
-        because only it knows what else it carries."""
-        return TileRef(self.graph, x, y)
-
-    def moved(self, dx: int, dy: int):
-        """This same thing, dx and dy tiles away, wrapping both ways."""
-        return self._at((self.x + dx) % self.graph.width,
-                        (self.y + dy) % self.graph.height)
-
-    def offset(self, a):
-        """Translate any ref by this tile's offset.
-
-        One object comes out, not two: a ref used to hold a TileRef, so moving
-        one meant building a new tile and then a new ref around it. Now the
-        position is on the ref itself and there is only the ref to rebuild.
-        """
-        return a.moved(self.x, self.y)
-
-    def negate(self) -> "TileRef":
-        return TileRef(self.graph, -self.x, -self.y)
-
-    def add(self, tr: "TileRef") -> "TileRef":
-        return TileRef(
-            self.graph,
-            (self.x + tr.x) % self.graph.width,
-            (self.y + tr.y) % self.graph.height,
-        )
+        ]
 
     def edge(self, c: EdgeClass) -> "EdgeRef":
-        return EdgeRef(self.graph, self.x, self.y, c)
+        return self.edges[c]
 
     def vertex(self, v: VertexClass) -> "VertexRef":
-        return VertexRef(self.graph, self.x, self.y, v)
+        return self.vertices[v]
 
     def top_end(self, c: EdgeClass) -> "EndRef":
-        return EndRef(self.graph, self.x, self.y, c, True)
+        return self.edges[c].top
 
     def bottom_end(self, c: EdgeClass) -> "EndRef":
-        return EndRef(self.graph, self.x, self.y, c, False)
+        return self.edges[c].bottom
 
     def physical(self) -> Tuple[float, float]:
         """Physical position of this tile's main hex center."""
@@ -116,45 +89,52 @@ class TileRef:
         )
 
 
-@dataclass(frozen=True)
-class VertexRef(TileRef):
+@dataclass(slots=True, eq=False)
+class VertexRef:
+    tile: TileRef
     vertex_class: VertexClass
+    _ends_cw: Tuple[EndRef, EndRef, EndRef] = field(init=False)
 
-    def _at(self, x: int, y: int) -> "VertexRef":
-        return VertexRef(self.graph, x, y, self.vertex_class)
+    def __repr__(self) -> str:
+        return f"VertexRef({self.tile.x}, {self.tile.y}, {self.vertex_class})"
+
+    @property
+    def graph(self) -> Graph:
+        return self.tile.graph
 
     def ends_cw(self) -> Tuple["EndRef", "EndRef", "EndRef"]:
         """Clockwise ends around the vertex; index 0 is always the vertical."""
-        s = self.graph.VERTEX_END_SETS[self.vertex_class]
-        points_up = not s.v.top
-        order = (s.v, s.r, s.l) if points_up else (s.v, s.l, s.r)
-        return tuple(self.offset(x) for x in order)  # type: ignore[return-value]
+        return self._ends_cw
 
     def physical(self) -> Tuple[float, float]:
         """Physical position of this vertex."""
-        # The tile's own answer, named explicitly - this method is the one
-        # that would otherwise be called.
-        cx, cy = TileRef.physical(self)  # center of the main hex
+        cx, cy = self.tile.physical()  # center of the main hex
         ox, oy = TILE_VERTEX_OFFSETS[self.vertex_class]  # offset from center
         return (cx + ox, cy + oy)
 
 
-@dataclass(frozen=True)
-class EdgeRef(TileRef):
-    edge_class: EdgeClass
+@dataclass(slots=True, eq=False)
+class EdgeRef:
+    """An edge. It owns its two ends."""
 
-    def _at(self, x: int, y: int) -> "EdgeRef":
-        return EdgeRef(self.graph, x, y, self.edge_class)
+    tile: TileRef
+    edge_class: EdgeClass
+    top: EndRef = field(init=False)
+    bottom: EndRef = field(init=False)
+    _pair: EdgeVertexPair = field(init=False)
+
+    def __repr__(self) -> str:
+        return f"EdgeRef({self.tile.x}, {self.tile.y}, {self.edge_class})"
+
+    @property
+    def graph(self) -> Graph:
+        return self.tile.graph
 
     def ends(self) -> Tuple["EndRef", "EndRef"]:
-        return (
-            EndRef(self.graph, self.x, self.y, self.edge_class, True),
-            EndRef(self.graph, self.x, self.y, self.edge_class, False),
-        )
+        return (self.top, self.bottom)
 
     def vertex_pair(self) -> "EdgeVertexPair":
-        p = self.graph.EDGE_VERTEX_PAIRS[self.edge_class]
-        return EdgeVertexPair(self.offset(p.top), self.offset(p.bottom))
+        return self._pair
 
 
 @dataclass(frozen=True)
@@ -164,37 +144,50 @@ class FilamentRef:
     first_end: EndRef
 
 
-@dataclass(frozen=True)
-class EndRef(EdgeRef):
-    top: bool
+@dataclass(slots=True, eq=False)
+class EndRef:
+    """One end of an edge - an edge with a direction."""
 
-    def _at(self, x: int, y: int) -> "EndRef":
-        """EdgeRef's version would drop which end of the edge this is, so it
-        cannot be inherited."""
-        return EndRef(self.graph, x, y, self.edge_class, self.top)
+    edge: EdgeRef
+    _lr: Tuple[EndRef, EndRef] = field(init=False)
+
+    def __repr__(self) -> str:
+        e = self.edge
+        return f"EndRef({e.tile.x}, {e.tile.y}, {e.edge_class}, {'top' if self.top else 'bottom'})"
+
+    @property
+    def graph(self) -> Graph:
+        return self.edge.tile.graph
+
+    @property
+    def tile(self) -> TileRef:
+        return self.edge.tile
+
+    @property
+    def edge_class(self) -> EdgeClass:
+        return self.edge.edge_class
+
+    @property
+    def top(self) -> bool:
+        return self.edge.top is self
 
     def other(self) -> "EndRef":
-        return EndRef(self.graph, self.x, self.y, self.edge_class, not self.top)
+        edge = self.edge
+        return edge.bottom if edge.top is self else edge.top
 
     def vertex(self) -> VertexRef:
-        vp = self.vertex_pair()
-        return vp.top if self.top else vp.bottom
+        pair = self.edge._pair
+        return pair.top if self.edge.top is self else pair.bottom
 
     def lr(self) -> Tuple["EndRef", "EndRef"]:
-        cw = self.vertex().ends_cw()
-        if cw[0].edge_class == self.edge_class:
-            return (cw[1], cw[2])
-        elif cw[1].edge_class == self.edge_class:
-            return (cw[2], cw[0])
-        else:
-            return (cw[0], cw[1])
+        return self._lr
 
     def rotate(self, steps: int) -> EndRef:
         steps = steps % 3
         if steps == 0:
             return self
         else:
-            return self.lr()[steps - 1]
+            return self._lr[steps - 1]
 
     def physical_to_next(self) -> Tuple[float, float]:
         """Vector pointing from this end to the opposite end of the edge."""
@@ -210,7 +203,7 @@ class EndRef(EdgeRef):
         yield current
         for c in seq:
             current = current.other()
-            lr = current.lr()
+            lr = current._lr
             match c:
                 case "L":
                     current = lr[0]
@@ -220,22 +213,11 @@ class EndRef(EdgeRef):
             yield current
 
     def hex_ends(self) -> list[EndRef]:
-        left = self.lr()[0]
+        left = self._lr[0]
         return list(left.path("R" * 5))
 
     def filament(self, idx: int) -> FilamentRef:
-        # A real tile, not this end: a filament belongs to the tile.
-        return FilamentRef(TileRef(self.graph, self.x, self.y), idx, first_end=self)
-
-
-# An end is kind of also an 'edge with a direction'.
-
-
-@dataclass(frozen=True)
-class EndSet:
-    v: EndRef
-    l: EndRef
-    r: EndRef
+        return FilamentRef(self.edge.tile, idx, first_end=self)
 
 
 @dataclass(frozen=True)
@@ -251,6 +233,26 @@ TILE_VERTEX_OFFSETS: Dict[VertexClass, Tuple[float, float]] = {
     VertexClass.ABF: (0.0, TileRef.RADIUS),
     VertexClass.CDE: (-TileRef.WIDTH / 2, -TileRef.RADIUS / 2),
     VertexClass.DEF: (0.0, -TileRef.RADIUS),
+}
+
+# The three ends meeting at each class of vertex, as (dx, dy, edge class, top)
+# from the vertex's tile: the vertical, then the left and the right.
+_VERTEX_ENDS: Dict[VertexClass, Tuple[tuple, tuple, tuple]] = {
+    VertexClass.ABC: ((0, 0, EdgeClass.C, True), (-1, 0, EdgeClass.B, False), (0, 0, EdgeClass.A, False)),
+    VertexClass.ABF: ((0, 1, EdgeClass.F, False), (0, 0, EdgeClass.A, True), (0, 0, EdgeClass.B, True)),
+    VertexClass.CDE: ((0, 0, EdgeClass.C, False), (-1, 0, EdgeClass.E, True), (0, 0, EdgeClass.D, True)),
+    VertexClass.DEF: ((0, 0, EdgeClass.F, True), (0, 0, EdgeClass.D, False), (0, 0, EdgeClass.E, False)),
+}
+
+# The vertices at each class of edge's top and bottom ends, as (dx, dy, vertex
+# class) from the edge's tile.
+_EDGE_VERTICES: Dict[EdgeClass, Tuple[tuple, tuple]] = {
+    EdgeClass.A: ((0, 0, VertexClass.ABF), (0, 0, VertexClass.ABC)),
+    EdgeClass.B: ((0, 0, VertexClass.ABF), (1, 0, VertexClass.ABC)),
+    EdgeClass.C: ((0, 0, VertexClass.ABC), (0, 0, VertexClass.CDE)),
+    EdgeClass.D: ((0, 0, VertexClass.CDE), (0, 0, VertexClass.DEF)),
+    EdgeClass.E: ((1, 0, VertexClass.CDE), (0, 0, VertexClass.DEF)),
+    EdgeClass.F: ((0, 0, VertexClass.DEF), (0, -1, VertexClass.ABF)),
 }
 
 # Working with the hex grid:
@@ -278,9 +280,9 @@ class HexGrid:
     def __getitem__(self, key: tuple[int, int]) -> HexRef:
         x, y = key
         if y % 2 == 0:
-            vertex = TileRef(self.graph, x, y // 2).vertex(VertexClass.DEF)
+            vertex = self.graph.TILE[x, y // 2].vertices[VertexClass.DEF]
         else:
-            vertex = TileRef(self.graph, x + 1, y // 2).vertex(VertexClass.ABC)
+            vertex = self.graph.TILE[x + 1, y // 2].vertices[VertexClass.ABC]
 
         below = vertex.ends_cw()[0]  # top of the vertical below the vertex
         return HexRef(base=below.lr()[0])
@@ -296,11 +298,15 @@ class HexGrid:
 
 
 class TileGrid:
+    """Every tile, indexed by x and y, wrapping both ways."""
+
     def __init__(self, graph: Graph):
         self.graph = graph
+        self._tiles = [[TileRef(graph, x, y) for y in range(graph.height)]
+                       for x in range(graph.width)]
 
     def __getitem__(self, key: tuple[int, int]) -> TileRef:
-        return TileRef(self.graph, key[0], key[1])
+        return self._tiles[key[0] % self.graph.width][key[1] % self.graph.height]
 
 
 class VertexGrid:
@@ -309,16 +315,17 @@ class VertexGrid:
 
     def __getitem__(self, key: tuple[int, int]) -> VertexRef:
         x, y = key
+        vertices = self.graph.TILE[x, y // 4].vertices
         # 4 rows per tile
         match (y % 4):
             case 0:
-                return TileRef(self.graph, x, y // 4).vertex(VertexClass.DEF)
+                return vertices[VertexClass.DEF]
             case 1:
-                return TileRef(self.graph, x, y // 4).vertex(VertexClass.CDE)
+                return vertices[VertexClass.CDE]
             case 2:
-                return TileRef(self.graph, x, y // 4).vertex(VertexClass.ABC)
+                return vertices[VertexClass.ABC]
             case _:
-                return TileRef(self.graph, x, y // 4).vertex(VertexClass.ABF)
+                return vertices[VertexClass.ABF]
 
 
 class Graph:
@@ -328,83 +335,60 @@ class Graph:
     def __init__(self, width: int, height: int):
         self.width = width
         self.height = height
-        self.VERTEX = VertexGrid(self)
         self.TILE = TileGrid(self)
+        self.VERTEX = VertexGrid(self)
         self.HEX = HexGrid(self)
 
-        # Tile Offsets
-        self.THIS_TILE = TileRef(self, 0, 0)
-        self.LEFT_TILE = TileRef(self, -1, 0)
-        self.RIGHT_TILE = TileRef(self, 1, 0)
-        self.UP_TILE = TileRef(self, 0, 1)
-        self.DOWN_TILE = TileRef(self, 0, -1)
+        # Every ref, made once.
+        for tile in self.tiles():
+            tile.edges = {}
+            for c in EdgeClass:
+                edge = EdgeRef(tile, c)
+                edge.top = EndRef(edge)
+                edge.bottom = EndRef(edge)
+                tile.edges[c] = edge
 
-        self.VERTEX_END_SETS: Dict[VertexClass, EndSet] = {
-            VertexClass.ABC: EndSet(
-                v=self.THIS_TILE.top_end(EdgeClass.C),
-                l=self.LEFT_TILE.bottom_end(EdgeClass.B),
-                r=self.THIS_TILE.bottom_end(EdgeClass.A),
-            ),
-            VertexClass.ABF: EndSet(
-                v=self.UP_TILE.bottom_end(EdgeClass.F),
-                l=self.THIS_TILE.top_end(EdgeClass.A),
-                r=self.THIS_TILE.top_end(EdgeClass.B),
-            ),
-            VertexClass.CDE: EndSet(
-                v=self.THIS_TILE.bottom_end(EdgeClass.C),
-                l=self.LEFT_TILE.top_end(EdgeClass.E),
-                r=self.THIS_TILE.top_end(EdgeClass.D),
-            ),
-            VertexClass.DEF: EndSet(
-                v=self.THIS_TILE.top_end(EdgeClass.F),
-                l=self.THIS_TILE.bottom_end(EdgeClass.D),
-                r=self.THIS_TILE.bottom_end(EdgeClass.E),
-            ),
-        }
+            tile.vertices = {v: VertexRef(tile, v) for v in VertexClass}
 
-        self.EDGE_VERTEX_PAIRS: Dict[EdgeClass, EdgeVertexPair] = {
-            EdgeClass.A: EdgeVertexPair(
-                self.THIS_TILE.vertex(VertexClass.ABF),
-                self.THIS_TILE.vertex(VertexClass.ABC),
-            ),
-            EdgeClass.B: EdgeVertexPair(
-                self.THIS_TILE.vertex(VertexClass.ABF),
-                self.RIGHT_TILE.vertex(VertexClass.ABC),
-            ),
-            EdgeClass.C: EdgeVertexPair(
-                self.THIS_TILE.vertex(VertexClass.ABC),
-                self.THIS_TILE.vertex(VertexClass.CDE),
-            ),
-            EdgeClass.D: EdgeVertexPair(
-                self.THIS_TILE.vertex(VertexClass.CDE),
-                self.THIS_TILE.vertex(VertexClass.DEF),
-            ),
-            EdgeClass.E: EdgeVertexPair(
-                self.RIGHT_TILE.vertex(VertexClass.CDE),
-                self.THIS_TILE.vertex(VertexClass.DEF),
-            ),
-            EdgeClass.F: EdgeVertexPair(
-                self.THIS_TILE.vertex(VertexClass.DEF),
-                self.DOWN_TILE.vertex(VertexClass.ABF),
-            ),
-        }
+        # The links: each edge's vertices, each end's other end and its
+        # vertex, each vertex's ends clockwise, and each end's neighbours to
+        # the left and right round its vertex.
+        for edge in self.edges():
+            x, y = edge.tile.x, edge.tile.y
+            (tdx, tdy, tv), (bdx, bdy, bv) = _EDGE_VERTICES[edge.edge_class]
+            edge._pair = EdgeVertexPair(self.TILE[x + tdx, y + tdy].vertices[tv],
+                                        self.TILE[x + bdx, y + bdy].vertices[bv])
+
+        for vertex in self.vertexes():
+            x, y = vertex.tile.x, vertex.tile.y
+            v, l, r = (self.TILE[x + dx, y + dy].top_end(c) if top else self.TILE[x + dx, y + dy].bottom_end(c)
+                       for dx, dy, c, top in _VERTEX_ENDS[vertex.vertex_class])
+            points_up = not v.top
+            vertex._ends_cw = (v, r, l) if points_up else (v, l, r)
+
+        for end in self.ends():
+            cw = end.vertex()._ends_cw
+            if cw[0].edge_class == end.edge_class:
+                end._lr = (cw[1], cw[2])
+            elif cw[1].edge_class == end.edge_class:
+                end._lr = (cw[2], cw[0])
+            else:
+                end._lr = (cw[0], cw[1])
+
+    # -- going over all of them ---------------------------------------------
 
     def tiles(self) -> Generator[TileRef, None, None]:
-        for x in range(self.width):
-            for y in range(self.height):
-                yield self.TILE[x, y]
+        for col in self.TILE._tiles:
+            yield from col
 
     def edges(self) -> Generator[EdgeRef, None, None]:
         for tile in self.tiles():
-            for c in EdgeClass:
-                yield tile.edge(c)
+            yield from tile.edges.values()
 
     def ends(self) -> Generator[EndRef, None, None]:
         for edge in self.edges():
             yield from edge.ends()
 
     def vertexes(self) -> Generator[VertexRef, None, None]:
-        yield self.TILE[0, 0].vertex(VertexClass.ABC)
         for tile in self.tiles():
-            for c in VertexClass:
-                yield tile.vertex(c)
+            yield from tile.vertices.values()

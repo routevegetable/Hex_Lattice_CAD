@@ -232,7 +232,7 @@ class GradientChooser(Operator):
 
 def _exists(end: EndRef) -> bool:
     """Whether an end is on the lattice: F edges on the bottom row are not."""
-    return not (end.y == 0 and end.edge_class == EdgeClass.F)
+    return not (end.tile.y == 0 and end.edge_class == EdgeClass.F)
 
 
 class AvgVerts(Operator):

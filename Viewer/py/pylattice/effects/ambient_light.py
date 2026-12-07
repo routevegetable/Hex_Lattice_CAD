@@ -25,7 +25,7 @@ class AmbientLight(Effect):
 
         # The bottom row of tiles has no F edges.
         self._ends = [end for end in graph.ends()
-                      if not (end.y == 0 and end.edge_class == EdgeClass.F)]
+                      if not (end.tile.y == 0 and end.edge_class == EdgeClass.F)]
         self._bottom = [graph.TILE[x, 0].bottom_end(c) for x in range(graph.width)
                         for c in (EdgeClass.D, EdgeClass.E)]
 

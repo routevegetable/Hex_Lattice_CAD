@@ -379,13 +379,7 @@ class TraceLinesField(ScalarField):
                  attack: int, decay: int, mode: int, nodes: int):
         self._height = graph.height * TileRef.HEIGHT
 
-        every = [
-            end
-            for x in range(graph.width)
-            for y in range(graph.height)
-            for edge_class in EdgeClass
-            for end in EdgeRef(graph, x, y, edge_class).ends()
-        ]
+        every = list(graph.ends())
 
         # The ends a trace may set out from, per mode: a mode held to one sort
         # of line can only set out from an end that is on one. Drawn between

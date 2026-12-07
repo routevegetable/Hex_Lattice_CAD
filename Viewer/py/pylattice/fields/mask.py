@@ -84,24 +84,22 @@ def _walks(graph: Graph, classes: frozenset[EdgeClass]) -> list[list[EndRef]]:
     seen: set[EndRef] = set()
     out: list[list[EndRef]] = []
 
-    for edge_class in sorted(classes):
-        for x in range(graph.width):
-            for y in range(graph.height):
-                end = EdgeRef(graph, x, y, edge_class).ends()[0]
+    for edge in (e for e in graph.edges() if e.edge_class in classes):
+        end = edge.ends()[0]
 
-                if end in seen:
-                    continue
+        if end in seen:
+            continue
 
-                walk = []
+        walk = []
 
-                while end not in seen:
-                    seen.add(end)
-                    seen.add(end.other())
-                    walk.append(end)
+        while end not in seen:
+            seen.add(end)
+            seen.add(end.other())
+            walk.append(end)
 
-                    end = onward(end, classes)
+            end = onward(end, classes)
 
-                out.append(walk)
+        out.append(walk)
 
     return out
 

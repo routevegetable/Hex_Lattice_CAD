@@ -29,7 +29,7 @@ FILAMENTS = 4
 WHITE = [0, 1, 0]
 PURPLE = [0, 0.0, 1]
 
-graph = Graph(PER_ROW / 2, ROWS)
+graph = Graph(int(PER_ROW / 2), ROWS)
 
 # A module's edges, A1..F2 and then C3.
 ALL_EDGES = list(ModuleEdge)
@@ -59,7 +59,7 @@ def build_frame(edges, step: int) -> ModuleFrame:
     return mf
 
 
-tile = TileRef(graph, 0, 0)
+tile = graph.TILE[0, 0]
 
 
 def main() -> None:
