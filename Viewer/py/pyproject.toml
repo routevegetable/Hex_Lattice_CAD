@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=68", "Cython>=3.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -28,6 +28,13 @@ dependencies = [
 ]
 
 [tool.uv]
+# Rebuild the compiled modules whenever their source changes.
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "setup.py" },
+    { file = "pylattice/**/*.py" },
+    { file = "pylattice/**/*.pxd" },
+]
 # sounddevice asks for cffi, which PyPy has built in and uv cannot see.
 override-dependencies = ["cffi; platform_python_implementation == 'CPython'"]
 
