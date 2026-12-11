@@ -65,8 +65,8 @@ class Sparks(Effect):
                     # instant, and whatever fires would all fire together.
                     # Spreading the offset across the whole period staggers
                     # the ticks instead.
-                    salt = edge.__hash__() + fiber * 2 + side
-                    offset = salt % self.PERIOD_MS
+                    salt = edge.rand * 8 + fiber * 2 + side
+                    offset = Event(0, None).rand(salt) % self.PERIOD_MS
 
                     # Each roll stays lit for ~one whole period once it
                     # fires, so its share of time spent lit equals its

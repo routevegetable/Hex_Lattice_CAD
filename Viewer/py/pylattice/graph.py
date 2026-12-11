@@ -20,7 +20,12 @@ import math
 from collections.abc import Generator, Iterable
 from dataclasses import dataclass, field
 from enum import StrEnum
+from random import getrandbits
 from typing import ClassVar, Dict, Tuple
+
+
+def _rand() -> int:
+    return getrandbits(32)
 
 
 class EdgeClass(StrEnum):
@@ -48,6 +53,8 @@ class TileRef:
     y: int
     edges: Dict[EdgeClass, EdgeRef] = field(init=False, repr=False)
     vertices: Dict[VertexClass, VertexRef] = field(init=False, repr=False)
+    # A random number, fixed for this tile for the life of the graph.
+    rand: int = field(init=False, repr=False, default_factory=_rand)
 
     WIDTH: ClassVar[float] = 1.0
     HEIGHT: ClassVar[float] = 1.732
@@ -94,6 +101,8 @@ class VertexRef:
     tile: TileRef
     vertex_class: VertexClass
     _ends_cw: Tuple[EndRef, EndRef, EndRef] = field(init=False)
+    # A random number, fixed for this vertex for the life of the graph.
+    rand: int = field(init=False, repr=False, default_factory=_rand)
 
     def __repr__(self) -> str:
         return f"VertexRef({self.tile.x}, {self.tile.y}, {self.vertex_class})"
@@ -122,6 +131,8 @@ class EdgeRef:
     top: EndRef = field(init=False)
     bottom: EndRef = field(init=False)
     _pair: EdgeVertexPair = field(init=False)
+    # A random number, fixed for this edge for the life of the graph.
+    rand: int = field(init=False, repr=False, default_factory=_rand)
 
     def __repr__(self) -> str:
         return f"EdgeRef({self.tile.x}, {self.tile.y}, {self.edge_class})"
@@ -150,6 +161,8 @@ class EndRef:
 
     edge: EdgeRef
     _lr: Tuple[EndRef, EndRef] = field(init=False)
+    # A random number, fixed for this end for the life of the graph.
+    rand: int = field(init=False, repr=False, default_factory=_rand)
 
     def __repr__(self) -> str:
         e = self.edge
