@@ -1,0 +1,230 @@
+{
+  "ccs": {
+    "10": 127,
+    "14": 72,
+    "15": 0,
+    "16": 113,
+    "17": 91,
+    "18": 91,
+    "19": 107,
+    "71": 86,
+    "72": 3,
+    "73": 21,
+    "74": 47,
+    "75": 24,
+    "76": 0,
+    "77": 88,
+    "79": 0,
+    "81": 0,
+    "82": 64,
+    "83": 0,
+    "84": 0,
+    "85": 0,
+    "86": 0,
+    "87": 0,
+    "88": 0,
+    "89": 0,
+    "90": 28,
+    "91": 66,
+    "93": 0,
+    "102": 0,
+    "103": 0,
+    "104": 2,
+    "105": 0,
+    "106": 0,
+    "107": 0,
+    "108": 0,
+    "109": 0,
+    "110": 18,
+    "111": 0,
+    "112": 0,
+    "113": 23,
+    "114": 56,
+    "115": 0,
+    "116": 0,
+    "117": 4,
+    "118": 0,
+    "119": 1,
+    "120": 3,
+    "121": 103,
+    "122": 0,
+    "123": 0,
+    "124": 0,
+    "125": 0,
+    "126": 127,
+    "127": 95
+  },
+  "slots": {
+    "map_fiber.value": {
+      "op": "mul",
+      "args": [
+        {
+          "op": "mul",
+          "args": [
+            {
+              "op": "mul",
+              "args": [
+                "fire",
+                2.0
+              ],
+              "mod": false
+            },
+            0.5
+          ],
+          "mod": false
+        },
+        "fader_b"
+      ],
+      "mod": false
+    },
+    "map_fiber.sat": 0.91,
+    "map_fiber.hue": 1.0,
+    "map_fiber2.value": 0.5,
+    "map_fiber2.hue": {
+      "op": "sub",
+      "args": [
+        {
+          "op": "add",
+          "args": [
+            0.4,
+            {
+              "op": "mul",
+              "args": [
+                0.3,
+                "ripple2"
+              ],
+              "mod": false
+            }
+          ],
+          "mod": false
+        },
+        {
+          "op": "mul",
+          "args": [
+            0.3,
+            "ripple"
+          ],
+          "mod": false
+        }
+      ],
+      "mod": false
+    },
+    "map_fiber2.sat": 1.0,
+    "bg_waves.flow": {
+      "op": "mul",
+      "args": [
+        "ripple",
+        0.17
+      ],
+      "mod": false
+    },
+    "bg_waves.value": {
+      "op": "mul",
+      "args": [
+        {
+          "op": "add",
+          "args": [
+            0.13,
+            {
+              "op": "mul",
+              "args": [
+                {
+                  "op": "mul",
+                  "args": [
+                    "ripple",
+                    3.0
+                  ],
+                  "mod": false
+                },
+                0.3
+              ],
+              "mod": false
+            }
+          ],
+          "mod": false
+        },
+        "fader_a"
+      ],
+      "mod": false
+    },
+    "bg_waves.sat": 1.0,
+    "bg_waves.hue": 0.93,
+    "glitter.hue_1": 0.82,
+    "glitter.hue_2": 0.55,
+    "glitter.sat_1": 1.0,
+    "glitter.sat_2": 0.7,
+    "glitter.value": {
+      "op": "mul",
+      "args": [
+        {
+          "op": "mul",
+          "args": [
+            {
+              "op": "mul",
+              "args": [
+                3.0,
+                {
+                  "op": "sub",
+                  "args": [
+                    "rotary",
+                    0.5
+                  ],
+                  "mod": false
+                }
+              ],
+              "mod": false
+            },
+            {
+              "op": "mul",
+              "args": [
+                "fire",
+                3.0
+              ],
+              "mod": false
+            }
+          ],
+          "mod": false
+        },
+        "fader_c"
+      ],
+      "mod": false
+    },
+    "glitter.spin_rate": {
+      "op": "add",
+      "args": [
+        {
+          "op": "mul",
+          "args": [
+            0.54,
+            "rotary"
+          ],
+          "mod": false
+        },
+        0.2
+      ],
+      "mod": false
+    }
+  },
+  "cc_map": {},
+  "active": [
+    "bg_waves",
+    "map_fiber",
+    "glitter"
+  ],
+  "muted": [],
+  "name": "love-fire-reactive",
+  "notes": {},
+  "fft_config": {
+    "ranges": [
+      {
+        "min_hz": 48.0,
+        "max_hz": 134.0,
+        "agc_half_life_ms": 1000.0,
+        "bins": 32,
+        "smooth_ms": 0.0,
+        "deviations": 0.5,
+        "beat_note": 36
+      }
+    ]
+  }
+}
