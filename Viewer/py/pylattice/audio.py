@@ -352,7 +352,7 @@ class RangeOperator(Operator):
 
         # Where among the bin centres: centre k is at (k + 0.5) / bins.
         last = len(values) - 1
-        at = min(max(args[0].get(now, end) * len(values) - 0.5, 0), last)
+        at = min(max(args[0].computed(now, end.graph)[end.index] * len(values) - 0.5, 0), last)
         i = min(int(at), last - 1)
         return (values[i] + (values[i + 1] - values[i]) * (at - i)) / agc
 

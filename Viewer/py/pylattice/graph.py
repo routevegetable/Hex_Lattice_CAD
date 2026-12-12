@@ -161,6 +161,8 @@ class EndRef:
 
     edge: EdgeRef
     _lr: Tuple[EndRef, EndRef] = field(init=False)
+    # Where this end's value sits in a field's buffer.
+    index: int = field(init=False, repr=False)
     # A random number, fixed for this end for the life of the graph.
     rand: int = field(init=False, repr=False, default_factory=_rand)
 
@@ -378,6 +380,11 @@ class Graph:
                        for dx, dy, c, top in _VERTEX_ENDS[vertex.vertex_class])
             points_up = not v.top
             vertex._ends_cw = (v, r, l) if points_up else (v, l, r)
+
+        self.end_count = 0
+        for end in self.ends():
+            end.index = self.end_count
+            self.end_count += 1
 
         for end in self.ends():
             cw = end.vertex()._ends_cw

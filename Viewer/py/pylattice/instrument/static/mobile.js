@@ -1985,25 +1985,20 @@ async function drawSystemPage() {
   }
 }
 
-// What each slot's gets cost. Every number is one second's worth smoothed
-// across seconds by the instrument, in microseconds, bar `gets`, which is that
-// second's count, and the load, which is the two multiplied - the share of the
-// second the slot spent answering. Worst load first: that is the one to look
-// at, and a slot asked 2,600 times for 2us apiece costs more than a slot asked
-// twice for 200.
+// What each slot's buffer fills cost - one fill a frame, every end at once.
+// Every number is one second's worth smoothed across seconds by the
+// instrument, in microseconds, bar `fills`, which is that second's count, and
+// the load, which is the two multiplied - the share of the second the slot
+// spent filling. Worst load first: that is the one to look at.
 const TIMING_COLUMNS = [
-  ['mean', 'mean', 'what one get costs on average'],
-  ['min', 'best', 'the quickest get of the second'],
-  ['max', 'worst', 'the slowest get of the second - one end, one frame'],
-  ['sd', 'spread', 'how far the gets fall either side of the mean'],
-  ['calls', 'gets', 'how many times it was asked, in the second'],
-  ['per_end', 'per end', 'gets of one end in one frame: the mean, then the most if that differs'],
+  ['mean', 'mean', 'what one fill costs on average'],
+  ['min', 'best', 'the quickest fill of the second'],
+  ['max', 'worst', 'the slowest fill of the second - one frame'],
+  ['sd', 'spread', 'how far the fills fall either side of the mean'],
+  ['calls', 'fills', 'how many frames it was filled for, in the second'],
 ];
 
 const SHORT = (v) => v.toFixed(v < 10 ? 2 : v < 100 ? 1 : 0);
-
-const perEnd = (t) => t.per_end === t.per_end_max ? String(t.per_end_max)
-                                                  : `${t.per_end.toFixed(1)} / ${t.per_end_max}`;
 
 function timingTable(slots) {
   if (!slots.length)
@@ -2019,12 +2014,12 @@ function timingTable(slots) {
   const head = table.insertRow();
   const labels = [['slot', 'the effect and the slot of it'],
                   ...TIMING_COLUMNS.map(([, label, why]) => [label, why]),
-                  ['ms/s', 'the mean times the gets: what the slot costs a second']];
+                  ['ms/s', 'the mean times the fills: what the slot costs a second']];
 
   for (const [label, why] of labels) {
     const th = document.createElement('th');
     th.textContent = label;
-    th.title = why;                  // microseconds, bar the gets and the load
+    th.title = why;                  // microseconds, bar the fills and the load
     head.append(th);
   }
 
@@ -2039,8 +2034,7 @@ function timingTable(slots) {
     for (const [key] of TIMING_COLUMNS) {
       const td = tr.insertCell();
       td.className = 'num';
-      td.textContent = key === 'calls' ? row.calls
-                     : key === 'per_end' ? perEnd(row) : SHORT(row[key]);
+      td.textContent = key === 'calls' ? row.calls : SHORT(row[key]);
     }
 
     const td = tr.insertCell();
