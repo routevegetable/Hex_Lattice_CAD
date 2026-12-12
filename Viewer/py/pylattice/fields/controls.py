@@ -1,10 +1,12 @@
 """Control-surface inputs read straight out as fields - the same
 value at every end, whatever the lattice is doing."""
 
+import numpy as np
+
 from pylattice.examples.midi import FloatRange, MIDIFor
 from pylattice.examples.tempo import Event
 from pylattice.fields.types import ScalarField
-from pylattice.graph import EndRef
+from pylattice.graph import Graph
 
 
 class CCField(ScalarField):
@@ -17,8 +19,8 @@ class CCField(ScalarField):
     def __init__(self, midi: MIDIFor, *, value: int):
         self._cc = midi.cc(value, "value", meta=self.VALUE)
 
-    def get(self, now: Event, end: EndRef) -> float:
-        return self.VALUE.at(self._cc().data)
+    def compute_all(self, now: Event, graph: Graph, out: np.ndarray):
+        out.fill(self.VALUE.at(self._cc().data))
 
 
 class PolyTouchField(ScalarField):
@@ -30,8 +32,8 @@ class PolyTouchField(ScalarField):
     def __init__(self, midi: MIDIFor, *, note: int):
         self._poly = midi.polytouch(note)
         
-    def get(self, now: Event, end: EndRef) -> float:
-        return self._poly() / 127
+    def compute_all(self, now: Event, graph: Graph, out: np.ndarray):
+        out.fill(self._poly() / 127)
 
 
 class FaderField(ScalarField):
@@ -42,12 +44,11 @@ class FaderField(ScalarField):
     def set_flipped(self, flipped: bool):
         self._flipped = flipped
 
-    def get(self, now: Event, end: EndRef) -> float:
-
+    def compute_all(self, now: Event, graph: Graph, out: np.ndarray):
         if self._flipped:
-            return 1 - self._fader_cc()
+            out.fill(1 - self._fader_cc())
         else:
-            return self._fader_cc()
+            out.fill(self._fader_cc())
 
 
 class StrobeField(ScalarField):
@@ -108,6 +109,6 @@ class StrobeField(ScalarField):
         else:
             self._value = max(target, self._value - step)
 
-    def get(self, now: Event, end: EndRef) -> float:
+    def compute_all(self, now: Event, graph: Graph, out: np.ndarray):
         self._advance(now)
-        return self._value
+        out.fill(self._value)
