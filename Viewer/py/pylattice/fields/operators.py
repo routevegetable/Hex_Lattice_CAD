@@ -1,6 +1,8 @@
 from collections.abc import Callable
 from enum import StrEnum, auto
 
+import numpy as np
+
 from pylattice.examples.midi import (
     CCMeta,
     CustomChoice,
@@ -45,6 +47,12 @@ class Operator:
     arity: Arity = Arity.NARY
 
     def get(self, now: Event, end: EndRef, *args: ScalarField) -> float: ...
+
+    def compute_all(self, now: Event, graph: Graph, out: np.ndarray, *args: ScalarField):
+        """Fill `out` by getting each end in turn."""
+        get = self.get
+        for end in graph.ends():
+            out[end.index] = get(now, end, *args)
 
 
 
@@ -98,7 +106,7 @@ class ProbZap(Operator):
 
     def get(self, now: Event, end: EndRef, *args: ScalarField) -> float:
         latch, period, salt = self._ends[end]
-        trigger = latch.maybe(now, salt, period, args[0].get(now, end))
+        trigger = latch.maybe(now, salt, period, args[0].computed(now, end.graph)[end.index])
 
         # 1 the moment it fires, 0 by the end of the length, and 0 while
         # nothing has - the shape of the effect's own value envelope.
@@ -134,7 +142,7 @@ class Cycle(Operator):
         # drifts if a frame is missed.
         step = periodic(now, int(self.RATE.at(self._rate().data)))
 
-        return args[step.data % len(args)].get(now, end)
+        return args[step.data % len(args)].computed(now, end.graph)[end.index]
 
 
 class Randomize(Operator):
@@ -161,7 +169,7 @@ class Randomize(Operator):
         press = ZERO if pressed is None else pressed[0]
 
         # A release picks nothing: the choice is made on the way down and held.
-        return args[press.rand() % len(args)].get(now, end)
+        return args[press.rand() % len(args)].computed(now, end.graph)[end.index]
 
 
 class Select(Operator):
@@ -183,7 +191,7 @@ class Select(Operator):
         try:
             f = args[sel]
             assert isinstance(f, ScalarField)
-            return f.get(now, end)
+            return f.computed(now, end.graph)[end.index]
         except:
             # Probably missing the requested arg
             return 0
@@ -225,7 +233,7 @@ class GradientChooser(Operator):
         if gradient is None:
             return 0.0
 
-        hue, sat = gradient.at(args[0].get(now, end))
+        hue, sat = gradient.at(args[0].computed(now, end.graph)[end.index])
 
         return hue if self._hue else sat
 
@@ -247,8 +255,9 @@ class AvgVerts(Operator):
         }
 
     def get(self, now: Event, end: EndRef, *args: ScalarField) -> float:
+        buffer = args[0].computed(now, end.graph)
         group = self._groups[end]
-        return sum(args[0].get(now, e) for e in group) / len(group)
+        return sum(buffer[e.index] for e in group) / len(group)
 
 
 class AvgEdges(Operator):
@@ -257,7 +266,8 @@ class AvgEdges(Operator):
     arity = Arity.UNARY
 
     def get(self, now: Event, end: EndRef, *args: ScalarField) -> float:
-        return (args[0].get(now, end) + args[0].get(now, end.other())) / 2
+        buffer = args[0].computed(now, end.graph)
+        return (buffer[end.index] + buffer[end.other().index]) / 2
 
 
 class LineAvg(Operator):
@@ -288,7 +298,8 @@ class LineAvg(Operator):
         averages = self._averages.get(field)
 
         if averages is None:
-            averages = [sum(field.get(now, e) for e in line) / len(line)
+            buffer = field.computed(now, end.graph)
+            averages = [sum(buffer[e.index] for e in line) / len(line)
                         for line in self._lines]
             self._averages[field] = averages
 
@@ -309,13 +320,12 @@ class OperatorField(ScalarField):
         self._mod = mod
         self._args = args
 
-    def get(self, now: Event, end: EndRef) -> float:
-        value = self._op.get(now, end, *self._args)
-
+    def compute_all(self, now: Event, graph: Graph, out: np.ndarray):
+        self._op.compute_all(now, graph, out, *self._args)
         if self._mod:
-            return value % 1
-
-        return min(max(value, 0), 1)
+            np.mod(out, 1, out=out)
+        else:
+            np.clip(out, 0, 1, out=out)
 
     def __repr__(self) -> str:
         return (f"{type(self._op).__name__}"

@@ -24,7 +24,7 @@ class Stats:
     render_ms: float = 0.0
     gc_ms: float = 0.0
 
-    # What each slot's gets cost, by "effect.slot", for the slots that were
+    # What each slot's buffer fills cost, by "effect.slot", for the slots that were
     # asked for something in the second just gone. Microseconds.
     slots: dict[str, Timing] = field(default_factory=dict)
 
@@ -364,7 +364,7 @@ class Console:
 
     def _slot_timings(self) -> dict[str, Timing]:
         """Every slot that was asked for something this second, by
-        "effect.slot", and what its gets cost.
+        "effect.slot", and what its buffer fills cost.
 
         Folding is what starts the next second, so this has to be called once
         a second whether anything reads the answer or not. A slot nothing

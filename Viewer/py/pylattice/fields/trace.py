@@ -385,9 +385,9 @@ class TraceLinesField(ScalarField):
         # of line can only set out from an end that is on one. Drawn between
         # evenly within that.
         self._starts = {
-            mode: [end for end in every
+            mode_name: [end for end in every
                    if any(end.edge_class in classes for classes in holds)]
-            for mode, holds in MODE_FAMILIES.items()
+            for mode_name, holds in MODE_FAMILIES.items()
         }
 
         # The longest line there is, which is as far as a head can get. Only to

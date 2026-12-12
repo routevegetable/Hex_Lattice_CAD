@@ -4,26 +4,55 @@ import operator
 import traceback
 from dataclasses import dataclass
 from time import thread_time_ns
-from typing import Protocol, runtime_checkable
+from typing import Protocol
+
+import numpy as np
 
 from pylattice.examples.tempo import Event
 from pylattice.frame import RGB
-from pylattice.graph import EndRef
+from pylattice.graph import EndRef, Graph
 
 
-@runtime_checkable
-class ScalarField(Protocol):
+class ScalarField:
     """
     Something that has a value for each end.
 
-    Runtime-checkable, so `isinstance(x, ScalarField)` works - which is how a
-    group of fields declared in a class body gets enumerated.
-    Rotating.
-    Wiping.
-    Particle distance.
+    Every field subclasses this, so `isinstance(x, ScalarField)` works - which
+    is how a group of fields declared in a class body gets enumerated.
+
+    A field implements get(), its value at one end, or compute_all(), which
+    writes every end's value into a buffer at once. Callers read computed(),
+    which is worked out once per frame, on first use, and read from after that.
+    An exception goes up to the slot reading the expression, which reads 0.
     """
 
-    def get(self, now: Event, end: EndRef) -> float: ...
+    # The frame the buffer holds, and the buffer.
+    _now: Event | None = None
+    _buffer: np.ndarray | None = None
+
+    def get(self, now: Event, end: EndRef) -> float:
+        raise NotImplementedError(f"{type(self).__name__} has neither get nor compute_all")
+
+    def compute_all(self, now: Event, graph: Graph, out: np.ndarray):
+        """Fill `out` by getting each end in turn."""
+        get = self.get
+        for end in graph.ends():
+            out[end.index] = get(now, end)
+
+    def computed(self, now: Event, graph: Graph) -> np.ndarray:
+        """Every end's value this frame, indexed by end.index. Read-only."""
+        if now is not self._now:
+            out = self._buffer
+            if out is None:
+                out = self._buffer = np.zeros(graph.end_count)
+
+            out.flags.writeable = True
+            self.compute_all(now, graph, out)
+            out.flags.writeable = False
+
+            self._now = now
+
+        return self._buffer
 
     # Combining fields. The other side may be a field or a plain number, and
     # the reflected forms let the number come first - `1 - wipe`.
@@ -70,8 +99,8 @@ class ConstantField(ScalarField):
     def value(self) -> float:
         return self._value
 
-    def get(self, now: Event, end: EndRef) -> float:
-        return self._value
+    def compute_all(self, now: Event, graph: Graph, out: np.ndarray):
+        out.fill(self._value)
 
     def __repr__(self) -> str:
         return f"ConstantField({self._value})"
@@ -86,11 +115,13 @@ class CombinedField(ScalarField):
         self._b = b
         self._mod = mod
 
-    def get(self, now: Event, end: EndRef) -> float:
-        res = self._op(self._a.get(now, end), self._b.get(now, end))
+    def compute_all(self, now: Event, graph: Graph, out: np.ndarray):
+        op = ON_ARRAYS.get(self._op, self._op)
+        res = op(self._a.computed(now, graph), self._b.computed(now, graph))
         if self._mod:
-            return res % 1
-        return min(max(res, 0), 1)
+            np.mod(res, 1, out=out)
+        else:
+            np.clip(res, 0, 1, out=out)
 
     def __repr__(self) -> str:
         return f"({self._a!r} {self._op.__name__} {self._b!r})"
@@ -103,6 +134,15 @@ def divide(a: float, b: float) -> float:
     happens to reach 0 would otherwise raise mid-render.
     """
     return a / b if b else 0.0
+
+
+def divide_arrays(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """divide() over whole buffers: 0 wherever the divisor is."""
+    return np.divide(a, b, out=np.zeros_like(a), where=b != 0)
+
+
+# The array form of an operator, where it differs from the operator itself.
+ON_ARRAYS = {divide: divide_arrays}
 
 
 def average(*values: float) -> float:
@@ -140,18 +180,15 @@ FOREVER = 1 << 62
 
 @dataclass
 class Timing:
-    """How long a slot's gets are taking, in microseconds.
+    """How long a slot's buffer fills are taking, in microseconds.
 
-    The four numbers describe the gets of one second - the worst, the best,
+    The four numbers describe the fills of one second - the worst, the best,
     the mean, and how far they spread either side of it - and each is then
     smoothed across seconds, so what comes out is steady enough to read
-    rather than jumping about with whichever end happened to be slowest.
+    rather than jumping about with whichever frame happened to be slowest.
 
     `calls` is that second's count, left raw. It is what turns a mean into a
-    load: a slot averaging 2us over 2,600 gets is spending 5ms a second.
-
-    `per_end` and `per_end_max` are how many gets one end took within one
-    frame, as a mean and a worst over that second. Also left raw.
+    load: a slot averaging 200us over 100 fills is spending 20ms a second.
     """
 
     max: float = 0.0
@@ -159,8 +196,6 @@ class Timing:
     mean: float = 0.0
     sd: float = 0.0
     calls: int = 0
-    per_end: float = 0.0
-    per_end_max: int = 0
 
 
 class Slot(ScalarField):
@@ -183,37 +218,27 @@ class Slot(ScalarField):
         self.name = name
         self._field: ScalarField = ConstantField(0)
 
-        # Whether what is in here has already been seen to raise. A field that
-        # fails does so per end per frame, so the first one says what happened
-        # and the rest are silent; plugging something else in arms it again.
-        self._failed = False
-
-        # What the gets of this second have cost, as running totals rather
-        # than a list of them: a get happens once per end per frame, so
-        # nothing on that path may allocate. Keeping the squares as well as
-        # the total is what gives the spread without keeping the samples.
-        #
-        # Nanoseconds, and they stay small enough to be machine integers: a
-        # million gets a second of a hundred microseconds each would still
-        # square and sum to 1e16, inside the 9.2e18 a 64-bit integer holds, so
-        # none of this falls back on big arithmetic.
+        # What the fills of this second have cost, as running totals rather
+        # than a list of them. Keeping the squares as well as the total is
+        # what gives the spread without keeping the samples. Nanoseconds.
         self._calls = 0
         self._spent = 0
         self._squares = 0
         self._worst = 0
         self._best = FOREVER
 
-        # Gets of each end in the current frame, and over this second how many
-        # end-in-a-frame pairs there were and the most gets any of them took.
-        self._frame: int | None = None
-        self._frame_gets: dict[EndRef, int] = {}
-        self._pairs = 0
-        self._most = 0
-
         # The smoothed numbers, or None until a second has gone by with
         # something in it - the first fold seeds them rather than ramping up
         # from zero.
         self.timing: Timing | None = None
+
+        # The frame the buffer was last listed for, and that list, which is
+        # quicker to read single values from than the array.
+        self._listed: Event | None = None
+        self._values: list[float] = []
+
+        # Whether what is plugged in has already been seen to raise.
+        self._failed = False
 
     def set(self, field: "ScalarField | float") -> ScalarField:
         """Plug a field (or a constant) in, replacing whatever was there."""
@@ -242,21 +267,21 @@ class Slot(ScalarField):
         return True
 
     def get(self, now: Event, end: EndRef) -> float:
+        """This frame's value at one end, read from the buffer."""
+        if now is not self._listed:
+            self._values = self.computed(now, end.graph).tolist()
+            self._listed = now
+        return self._values[end.index]
+
+    def compute_all(self, now: Event, graph: Graph, out: np.ndarray):
+        """Copy in what is plugged in, or 0 everywhere if anything in it raises."""
         # CPU time, so time this thread spends off the processor is not counted.
         start = thread_time_ns()
-
-        # Catch exceptions from evaluating fields, log them once until the field is re-set.
         try:
-            value = self._field.get(now, end)
+            out[:] = self._field.computed(now, graph)
         except Exception:
-            value = 0.0
-
-            if not self._failed:
-                self._failed = True
-                print(f"slot {self.name!r} raised - reading 0 until something"
-                      f" else is plugged in:")
-                traceback.print_exc()
-
+            out.fill(0.0)
+            self._report()
         took = thread_time_ns() - start
 
         self._calls += 1
@@ -269,23 +294,15 @@ class Slot(ScalarField):
         if took < self._best:
             self._best = took
 
-        if now.when != self._frame:
-            self._frame = now.when
-            self._frame_gets.clear()
-
-        gets = self._frame_gets.get(end, 0) + 1
-        self._frame_gets[end] = gets
-
-        if gets == 1:
-            self._pairs += 1
-
-        if gets > self._most:
-            self._most = gets
-
-        return value
+    def _report(self):
+        """Print the exception being handled, the first time what is plugged in raises."""
+        if not self._failed:
+            self._failed = True
+            print(f"{self!r} raised - reading 0:")
+            traceback.print_exc()
 
     def fold(self) -> Timing | None:
-        """Fold the gets since the last fold into the smoothed numbers, and
+        """Fold the fills since the last fold into the smoothed numbers, and
         start the next second's count.
 
         None when nothing asked this slot for anything, which is how a slot
@@ -301,13 +318,12 @@ class Slot(ScalarField):
 
         # The spread without keeping the samples: the mean of the squares less
         # the square of the mean. Floating point can undershoot that to a
-        # hair below zero when every get took the same time, hence the clamp.
+        # hair below zero when every fill took the same time, hence the clamp.
         spread = max(self._squares / calls - mean * mean, 0.0) ** 0.5
 
         was = self.timing
-        per_end = calls / self._pairs
         fresh = Timing(self._worst / 1000, self._best / 1000,
-                       mean / 1000, spread / 1000, calls, per_end, self._most)
+                       mean / 1000, spread / 1000, calls)
 
         self.timing = fresh if was is None else Timing(
             max=was.max + SMOOTH * (fresh.max - was.max),
@@ -315,12 +331,9 @@ class Slot(ScalarField):
             mean=was.mean + SMOOTH * (fresh.mean - was.mean),
             sd=was.sd + SMOOTH * (fresh.sd - was.sd),
             calls=calls,
-            per_end=per_end,
-            per_end_max=self._most,
         )
 
         self._calls = self._spent = self._squares = self._worst = 0
-        self._pairs = self._most = 0
         self._best = FOREVER
 
         return self.timing

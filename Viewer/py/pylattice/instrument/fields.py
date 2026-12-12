@@ -6,6 +6,8 @@ preset can name - docs/beatstep.svg has the same thing as a control layout.
 
 import operator
 from typing import Callable
+
+import numpy as np
 from pylattice.examples.tempo import Event
 from pylattice.fields.artnet import artnet_universes
 from pylattice.fields.burst import BurstField
@@ -34,9 +36,9 @@ from pylattice.fields.ripple import NoteRippleField
 from pylattice.fields.rotary import RotaryField
 from pylattice.fields.scope import ScopeFieldBetter
 from pylattice.fields.trace import RandomTraceField, TraceLinesField
-from pylattice.fields.types import ScalarField, average, divide
+from pylattice.fields.types import ON_ARRAYS, ScalarField, average, divide
 from pylattice.fields.wipe import NoteWipeField
-from pylattice.graph import EndRef
+from pylattice.graph import Graph
 from pylattice.instrument.bank import BANK
 from pylattice.instrument.gradients import GradientDef, gradient_at
 from pylattice.instrument.hardware import (
@@ -84,8 +86,8 @@ def _gradient_at(idx: int) -> GradientDef | None:
 
 
 class Math(Operator):
-    """A plain callable as an operator: its arguments evaluated, then handed
-    over as numbers.
+    """A plain callable as an operator: its arguments' buffers handed over
+    whole, so the callable works on every end at once.
 
     The arity comes in with the callable rather than being set on the class,
     because that is what has it - `operator.add` takes two, `average` takes
@@ -96,9 +98,9 @@ class Math(Operator):
         self._c = c
         self.arity = arity
 
-    def get(self, now: Event, end: EndRef, *args: ScalarField) -> float:
-        arg_values = [arg.get(now, end) for arg in args]
-        return self._c(*arg_values)
+    def compute_all(self, now: Event, graph: Graph, out: np.ndarray, *args: ScalarField):
+        c = ON_ARRAYS.get(self._c, self._c)
+        out[:] = c(*[arg.computed(now, graph) for arg in args])
 
 
 # The audio input.

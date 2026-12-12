@@ -1,18 +1,17 @@
 from dataclasses import dataclass
 import math
 from pylattice.frame import ModuleEdge, ModuleFrame
-from pylattice.examples.tempo import Event, psweep
+from pylattice.examples.tempo import Event
 
 
 def vary(now: Event, start: float, end: float, period: int, offset: float) -> float:
-    rads = psweep(now, period, 0, 2 * 3.141, offset)
+    # psweep(now, period, 0, 2 * 3.141, offset), without the events it builds.
+    when = now.when
+    rads = (when - offset) % period / period * (2 * 3.141)
 
     y = (math.sin(rads + (offset * 2 * 3.141)) / 2) + 0.5  # 0 to 1, starting at 0.5
 
-    range = end - start
-
-    output_offset = range * y
-    return start + output_offset
+    return start + (end - start) * y
 
 
 def transition(t: float, rads: float = 0.5) -> float:
@@ -29,7 +28,18 @@ def hsv(h: float, s: float, v: float) -> tuple[float, float, float]:
     i = int(h * 6)
     f = h * 6 - i
     p, q, u = v * (1 - s), v * (1 - f * s), v * (1 - (1 - f) * s)
-    return [(v, u, p), (q, v, p), (p, v, u), (p, q, v), (u, p, v), (v, p, q)][i % 6]
+    i %= 6
+    if i == 0:
+        return (v, u, p)
+    if i == 1:
+        return (q, v, p)
+    if i == 2:
+        return (p, v, u)
+    if i == 3:
+        return (p, q, v)
+    if i == 4:
+        return (u, p, v)
+    return (v, p, q)
 
 
 def blend_paint(mf: ModuleFrame, edge: ModuleEdge, t: float, color_fn) -> None:
