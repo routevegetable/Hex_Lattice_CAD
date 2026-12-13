@@ -13,7 +13,7 @@ from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from dataclasses import asdict
@@ -147,6 +147,16 @@ def make_app(console: Console) -> FastAPI:
     def all_presets() -> dict[int, PresetView]:
         """Every preset the bank holds, each against its file."""
         return console.all_presets()
+
+    # Ahead of /presets/{number}, which would otherwise take "selected" as a
+    # number and refuse it.
+    @app.get("/presets/selected")
+    def selected_preset() -> RedirectResponse:
+        """Redirect to the preset that is playing."""
+        number = console.selected()
+        if number is None:
+            raise HTTPException(status_code=404, detail="no preset is playing")
+        return RedirectResponse(f"/presets/{number}")
 
     @app.get("/presets/{number}")
     def read_preset(number: int) -> PresetView:

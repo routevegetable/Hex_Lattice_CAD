@@ -1259,14 +1259,19 @@ async function load() {
 
   if (!Object.keys(knobs).length) knobs = seedKnobs();
 
-  const view = await get(`/presets/${rig.selected}`);
+  if (!rig.fields.some(f => f.name === chosen)) chosen = null;
+
+  showPreset(await get(`/presets/${rig.selected}`));
+}
+
+// Take a preset as the one playing and draw everything from it.
+function showPreset(view) {
   patch = heldPatch(view.live);
   stored = view.stored;
   dirty = isDirty(view);
 
   const shown = activeEffects();
   if (!shown.includes(active)) active = shown[0] ?? null;
-  if (!rig.fields.some(f => f.name === chosen)) chosen = null;
 
   drawTabs();
   drawSubBar();
@@ -2120,19 +2125,29 @@ document.getElementById('preset-chip').onclick = () => {
 load(); drawStats();
 setInterval(async () => {
   drawStats();
+  if (rig === null) return;
 
-  // The preset can change from the controller - a program change - so the
-  // chip follows it rather than showing what it was at load.
-  if (rig !== null) {
-    const fresh = await get('/rig');
-    const moved = fresh.selected !== rig.selected;
-    rig = fresh;
-    drawChip();
-    if (moved && presetsUp) openPresets();   // the marker moves with it
+  // The server redirects to the playing preset, so one request gives both
+  // which preset it is (the URL it ended at) and what is in it.
+  const r = await fetch('/presets/selected');
+  if (!r.ok) return;                                  // nothing playing yet
+  const number = Number(new URL(r.url).pathname.split('/').pop());
+  const view = await r.json();
+
+  // Switched from somewhere else - a program change: drop what was being
+  // done to the old preset and redraw everything for the new one.
+  if (number !== rig.selected) {
+    rig.selected = number;
+    open = null;
+    editing = {};
+    if (presetsUp) openPresets();                     // the marker moves with it
+    else closePicker();
+    controls = await get('/controls');
+    showPreset(view);
+    return;
   }
 
   if (open === null && picking === null && !presetsUp && !addingUp && !renamingUp) {
-    const view = await get(`/presets/${rig.selected}`);
     patch = heldPatch(view.live);
     stored = view.stored;
     dirty = isDirty(view);
@@ -2142,6 +2157,7 @@ setInterval(async () => {
     // hold of: a dropdown lives in the page, and redrawing it shuts it.
     if (!inUse()) drawPage();
   }
+  drawChip();
 }, 1000);
 
 
