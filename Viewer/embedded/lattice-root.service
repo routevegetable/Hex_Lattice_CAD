@@ -1,0 +1,39 @@
+# The panel, run by Podman: labwc on the display, the root shell in it, and the
+# instrument as the root's child.
+#
+# Devices: /dev/dri for the display, /dev/input and /dev/snd with their device
+# numbers, for touch, keyboards and sound cards plugged in after the start, and
+# the host's udev to find them. MIDI goes through /dev/snd/seq. Host networking for Art-Net and the APIs.
+# The working directory - presets edited on the panel and lattice-config.json -
+# is the lattice-state volume, filled from the image's presets the first time.
+
+[Unit]
+Description=Lattice root shell
+Wants=network-online.target lattice-connectivity.service
+After=network-online.target lattice-connectivity.service
+
+[Service]
+Environment=PODMAN_SYSTEMD_UNIT=%n
+Type=notify
+NotifyAccess=all
+Delegate=yes
+KillMode=mixed
+Restart=always
+# Remove the container id file left by the last run.
+ExecStartPre=/bin/rm -f %t/%N.cid
+ExecStart=/usr/bin/podman run --name lattice-root --cidfile=%t/%N.cid --replace --rm \
+    --cgroups=split --sdnotify=conmon -d \
+    --network host --cap-add NET_RAW \
+    --device /dev/dri \
+    -v /dev/input:/dev/input \
+    "--device-cgroup-rule=c 13:* rmw" \
+    -v /dev/snd:/dev/snd \
+    "--device-cgroup-rule=c 116:* rmw" \
+    -v /run/udev:/run/udev:ro \
+    -v lattice-state:/var/lib/lattice \
+    docker.io/library/lattice:latest
+ExecStop=/usr/bin/podman rm -v -f -i --cidfile=%t/%N.cid
+ExecStopPost=-/usr/bin/podman rm -v -f -i --cidfile=%t/%N.cid
+
+[Install]
+WantedBy=multi-user.target

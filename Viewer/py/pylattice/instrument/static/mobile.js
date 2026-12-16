@@ -2,9 +2,20 @@
 // modal that covers the slots (never the effects bar) for choosing a field.
 const OPS = {add: '+', sub: '−', mul: '×', div: '÷', avg: '≈'};
 
-const get = (p) => fetch(p).then(r => r.json());
-const send = (method, p, body) => fetch(p, {method, headers: {'Content-Type': 'application/json'},
-                                           body: body === undefined ? null : JSON.stringify(body)});
+// The root's watchdog, when this page is in the root's window: each answer from
+// the instrument says the page is still worth keeping.
+const pet = () => window.pywebview?.api?.wd_pet();
+
+// A request to the instrument, petting the watchdog when it succeeds.
+async function call(p, init) {
+  const r = await fetch(p, init);
+  if (r.ok) pet();
+  return r;
+}
+
+const get = (p) => call(p).then(r => r.json());
+const send = (method, p, body) => call(p, {method, headers: {'Content-Type': 'application/json'},
+                                          body: body === undefined ? null : JSON.stringify(body)});
 const post = (p, body) => send('POST', p, body);
 const put = (p, body) => send('PUT', p, body);
 
@@ -572,7 +583,6 @@ function leaf(key, tree, path) {
 
   // field - the chosen name sits inside this segment
   const field = document.createElement('button');
-  field.title = 'field';
   field.className = typeof node === 'string' ? 'on' : '';
   field.textContent = '\u{1D453}(x)';
   if (typeof node === 'string') {
@@ -586,7 +596,6 @@ function leaf(key, tree, path) {
   // math - whatever is here already becomes the first operand, so this
   // doubles as "wrap what I have in an operation"
   const math = document.createElement('button');
-  math.title = 'math';
   math.className = 'math';                  // two short rows of operators
   math.innerHTML = '<span>+\u2212</span><span>\u00d7\u00f7</span>';
   math.onclick = () => redrawSlot(key, replace(tree, path,
@@ -606,9 +615,23 @@ function leaf(key, tree, path) {
     shown.className = 'num';
     shown.textContent = fmt(node);
 
-    // Follow the drag on screen, send once it is let go.
+    // Follow the drag on screen, send once it is let go. Any pointer, touch
+    // included, sets the value from where it is along the slider.
+    const send = () => redrawSlot(key, replace(tree, path, parseFloat(slider.value)));
+    const follow = (e) => {
+      const r = slider.getBoundingClientRect();
+      slider.value = String(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)));
+      shown.textContent = fmt(parseFloat(slider.value));
+    };
+    slider.onpointerdown = (e) => {
+      e.preventDefault();
+      slider.setPointerCapture(e.pointerId);
+      follow(e);
+    };
+    slider.onpointermove = (e) => { if (slider.hasPointerCapture(e.pointerId)) follow(e); };
+    slider.onpointerup = send;
     slider.oninput = () => { shown.textContent = fmt(parseFloat(slider.value)); };
-    slider.onchange = () => redrawSlot(key, replace(tree, path, parseFloat(slider.value)));
+    slider.onchange = send;
 
     seg.append(slider, shown);
     kinds.append(field, math, seg);         // the one in use goes last
@@ -620,7 +643,6 @@ function leaf(key, tree, path) {
 
   function konst() {
     const b = document.createElement('button');
-    b.title = 'const';
     b.textContent = '\u{1F39A}';
     b.onclick = () => redrawSlot(key, replace(tree, path, 0.5));
     return b;
@@ -654,7 +676,6 @@ function nodeView(key, tree, path) {
   for (const [name, glyph] of Object.entries(OPS)) {
     const b = document.createElement('button');
     b.textContent = glyph;
-    b.title = name;
     if (name === node.op) b.className = 'on';
     b.onclick = () => redrawSlot(key, replace(tree, path, withOp(node, name)));
     ops.append(b);
@@ -666,7 +687,6 @@ function nodeView(key, tree, path) {
   const more = document.createElement('button');
   const glyphed = node.op in OPS;
   more.textContent = glyphed ? '\u2026' : node.op;
-  more.title = glyphed ? 'every operator' : node.op;
 
   // A name needs room either side of it, where a glyph is happy centred in
   // the same 28px every other button in the row gets.
@@ -681,7 +701,6 @@ function nodeView(key, tree, path) {
   const swap = document.createElement('button');
   swap.className = 'swap';
   swap.textContent = '\u21c4';
-  swap.title = 'turn the operands round';
   swap.onclick = () => redrawSlot(key, replace(tree, path,
                                                {...node, args: [...node.args].reverse()}));
 
@@ -690,7 +709,6 @@ function nodeView(key, tree, path) {
   const wrap = document.createElement('button');
   wrap.className = 'wrap';
   wrap.textContent = '\u2283';
-  wrap.title = 'wrap this in a new operation';
   wrap.onclick = () => redrawSlot(key, replace(tree, path,
                                                {op: 'mul', args: [node, null]}));
 
@@ -698,14 +716,11 @@ function nodeView(key, tree, path) {
   const mod = document.createElement('button');
   mod.className = 'mod' + (node.mod ? ' on' : '');
   mod.textContent = '%1';
-  mod.title = node.mod ? 'wraps round past 1 (1.25 reads 0.25) - tap to clamp to 0-1 instead'
-                       : 'clamped to 0-1 - tap to wrap round past 1 instead (1.25 reads 0.25)';
   mod.onclick = () => redrawSlot(key, replace(tree, path, {...node, mod: !node.mod}));
 
   const drop = document.createElement('button');
   drop.className = 'unwrap';
   drop.textContent = '⨯';
-  drop.title = 'drop this operation, keep the first operand';
   drop.onclick = () => redrawSlot(key, replace(tree, path, node.args[0]));
 
   // An operator written with any number of operands can be given another.
@@ -714,7 +729,6 @@ function nodeView(key, tree, path) {
   const plus = document.createElement('button');
   plus.className = 'plus';
   plus.textContent = '+';
-  plus.title = 'another operand';
   plus.onclick = () => redrawSlot(key, replace(tree, path,
                                                {...node, args: [...node.args, null]}));
 
@@ -756,7 +770,6 @@ function nodeView(key, tree, path) {
         const cut = document.createElement('button');
         cut.className = 'cut';
         cut.textContent = '\u2a2f';
-        cut.title = `drop operand ${i + 1}`;
         cut.onclick = () => redrawSlot(key, replace(tree, path,
             {...node, args: node.args.filter((_, which) => which !== i)}));
         line.append(cut);
@@ -812,7 +825,6 @@ function drawSlots() {
       const pencil = document.createElement('button');
       pencil.className = 'pencil' + (texting === key ? ' on' : '');
       pencil.textContent = '\u270e';
-      pencil.title = texting === key ? 'back to tapping' : 'type the expression';
       pencil.onclick = (e) => {
         e.stopPropagation();
         texting = texting === key ? null : key;
@@ -892,9 +904,6 @@ function controlList(found) {
     row.className = 'ctrl' + (waiting ? ' waiting' : '');
     row.dataset.cc = c.number;
     row.dataset.name = name;
-    row.title = waiting ? 'turn the knob you want'
-                        : `${optionsOf(meta).length ? 'drag to choose' : 'drag to turn'}`
-                          + `, tap to put ${name} on another knob`;
 
     // Drag it like a knob; a tap that went nowhere is the assign gesture.
     let from = null;
@@ -1141,7 +1150,6 @@ async function openPresets() {
 
     // The name is the switch - there is nothing else to do to a preset from
     // here, so a separate play button was only taking room from the name.
-    label.title = `switch to preset ${n}`;
     label.onclick = () => act(`/presets/${n}/select`);
 
     // Copying is a write followed by a select: the write puts what is playing
@@ -1149,7 +1157,6 @@ async function openPresets() {
     const copyHere = (to) => {
       const b = document.createElement('button');
       b.textContent = '\u29c9';
-      b.title = `copy what is playing into preset ${to}`;
       b.onclick = async () => {
         const r = await put(`/presets/${to}`, {...patch, ccs: liveCCs()});
         if (!r.ok) { alert((await r.json()).detail); return; }
@@ -1209,7 +1216,6 @@ function showOperators() {
   for (const o of named) {
     const b = document.createElement('button');
     b.textContent = writtenAs(o);
-    b.title = `${o.name} \u00b7 ${o.kind} \u00b7 ${o.arity}`;
 
     if (o.name === node.op) b.className = 'on';
     b.onclick = () => chooseOp(o.name);
@@ -1328,7 +1334,6 @@ function drawSubBar() {
       const kill = document.createElement('button');
       kill.className = 'kill';
       kill.textContent = '\u{1F5D1}\uFE0F';
-      kill.title = `take ${name} out`;
       kill.onclick = () => setActive(activeEffects().filter(n => n !== name));
 
       box.append(kill, pick);
@@ -1338,7 +1343,6 @@ function drawSubBar() {
     const add = document.createElement('button');
     add.className = 'add';
     add.textContent = '\u2795';
-    add.title = 'add an effect';
     add.onclick = openAdd;
     bar.append(add);
   } else if (tab === 'controls') {
@@ -1623,7 +1627,6 @@ function rangeRow(ranges, i) {
   const kill = document.createElement('button');
   kill.className = 'kill';
   kill.textContent = '\u{1F5D1}️';
-  kill.title = `remove ${rangeName(i)}`;
   kill.onclick = () => {
     // The one on show keeps being the one on show, wherever it moves to.
     if (visibleRange === i) visibleRange = null;
@@ -1635,7 +1638,6 @@ function rangeRow(ranges, i) {
   show.className = 'show-range' + (visibleRange === i ? ' on' : '');
   show.dataset.range = i;
   show.textContent = '\u{1F441}';
-  show.title = `show ${rangeName(i)} on the spectrum`;
   show.onclick = () => setVisibleRange(visibleRange === i ? null : i);
 
   value.append(light, show, where, bins, smooth, deviations, pick, kill);
@@ -1996,11 +1998,11 @@ async function drawSystemPage() {
 // the load, which is the two multiplied - the share of the second the slot
 // spent filling. Worst load first: that is the one to look at.
 const TIMING_COLUMNS = [
-  ['mean', 'mean', 'what one fill costs on average'],
-  ['min', 'best', 'the quickest fill of the second'],
-  ['max', 'worst', 'the slowest fill of the second - one frame'],
-  ['sd', 'spread', 'how far the fills fall either side of the mean'],
-  ['calls', 'fills', 'how many frames it was filled for, in the second'],
+  ['mean', 'mean'],
+  ['min', 'best'],
+  ['max', 'worst'],
+  ['sd', 'spread'],
+  ['calls', 'fills'],
 ];
 
 const SHORT = (v) => v.toFixed(v < 10 ? 2 : v < 100 ? 1 : 0);
@@ -2017,14 +2019,11 @@ function timingTable(slots) {
   table.className = 'timing';
 
   const head = table.insertRow();
-  const labels = [['slot', 'the effect and the slot of it'],
-                  ...TIMING_COLUMNS.map(([, label, why]) => [label, why]),
-                  ['ms/s', 'the mean times the fills: what the slot costs a second']];
+  const labels = ['slot', ...TIMING_COLUMNS.map(([, label]) => label), 'ms/s'];
 
-  for (const [label, why] of labels) {
+  for (const label of labels) {
     const th = document.createElement('th');
     th.textContent = label;
-    th.title = why;                  // microseconds, bar the fills and the load
     head.append(th);
   }
 
@@ -2077,25 +2076,16 @@ function drawChip() {
 
   // Saving and reverting act on whatever is playing, so they live up here
   // rather than once per row.
-  for (const [id, verb] of [['save-chip', 'commit'], ['revert-chip', 'revert']]) {
-    const b = document.getElementById(id);
-    b.disabled = !dirty;
-    b.title = dirty ? `${verb} preset ${n}` : `nothing to ${verb}`;
-  }
+  for (const id of ['save-chip', 'revert-chip'])
+    document.getElementById(id).disabled = !dirty;
 
   // Naming does not wait on there being an edit to save - it needs only
   // something to name.
-  for (const [id, go, label] of [['undo-chip', canUndo(), 'undo'],
-                                 ['redo-chip', canRedo(), 'redo']]) {
-    const b = document.getElementById(id);
-    b.disabled = !go;
-    b.title = go ? `${label} the last change` : `nothing to ${label}`;
-  }
+  for (const [id, go] of [['undo-chip', canUndo()], ['redo-chip', canRedo()]])
+    document.getElementById(id).disabled = !go;
 
   const rename = document.getElementById('rename-chip');
   rename.disabled = n === null;
-  rename.title = n === null ? 'nothing playing'
-                            : `name preset ${n}${patch?.name ? ` (${patch.name})` : ''}`;
 }
 
 for (const [id, path] of [['save-chip', 'commit'], ['revert-chip', 'revert']]) {
@@ -2116,6 +2106,13 @@ document.getElementById('preset-chip').onclick = () => {
   document.getElementById('modal').hidden = false;
 };
 
+// In the root's window, home goes back to the root page.
+const homeChip = document.getElementById('home-chip');
+const offer = () => { homeChip.hidden = !window.pywebview; };
+offer();
+window.addEventListener('pywebviewready', offer);
+homeChip.onclick = async () => { location.href = await window.pywebview.api.close(); };
+
 load(); drawStats();
 setInterval(async () => {
   drawStats();
@@ -2123,7 +2120,7 @@ setInterval(async () => {
 
   // The server redirects to the playing preset, so one request gives both
   // which preset it is (the URL it ended at) and what is in it.
-  const r = await fetch('/presets/selected');
+  const r = await call('/presets/selected');
   if (!r.ok) return;                                  // nothing playing yet
   const number = Number(new URL(r.url).pathname.split('/').pop());
   const view = await r.json();

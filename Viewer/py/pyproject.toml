@@ -25,6 +25,10 @@ dependencies = [
     "numpy",
     "sounddevice",
     "pywebview>=6.2.1",
+    # pywebview's GTK backend, used on Linux.
+    "pygobject; sys_platform == 'linux'",
+    # The gateway the root runs, as python -m hexnet.gateway.
+    "hexnet",
 ]
 
 [tool.uv]
@@ -38,9 +42,12 @@ cache-keys = [
 # sounddevice asks for cffi, which PyPy has built in and uv cannot see.
 override-dependencies = ["cffi; platform_python_implementation == 'CPython'"]
 
+[tool.uv.sources]
+hexnet = { git = "ssh://git@github.com/routevegetable/Hex_Lattice_Firmware.git" }
+
 # Every pylattice subpackage - examples, effects, instrument, fields - not a hand-kept list.
 [tool.setuptools.packages.find]
 include = ["pylattice*"]
 
 [tool.setuptools.package-data]
-pylattice = ["py.typed", "instrument/static/*"]            # PEP 561: let consumers' type checkers use our annotations
+pylattice = ["py.typed", "instrument/static/*", "instrument/static/mobile-ui/*", "root/static/*"]            # PEP 561: let consumers' type checkers use our annotations

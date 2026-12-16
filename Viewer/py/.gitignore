@@ -1,4 +1,3 @@
-# Cython output: compiled modules and the C generated for them.
+# Cython output: compiled modules (the C goes under build/).
 pylattice/**/*.so
-pylattice/**/*.c
 build/

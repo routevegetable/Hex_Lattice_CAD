@@ -1,10 +1,4 @@
 # Waves effect
-import argparse
-
-parser = argparse.ArgumentParser(prog="python -m pylattice.instrument")
-parser.add_argument("--full-screen", action="store_true", help="open the UI window full screen")
-ARGS = parser.parse_args()
-
 from collections.abc import Iterable
 import gc
 import math
@@ -42,7 +36,6 @@ from pylattice.instrument.hardware import graph, lattice, midi
 from pylattice.instrument.console import Console
 from pylattice.instrument.patch import Patch
 from pylattice.instrument.types import Effect
-from pylattice.instrument.window import open_window
 
 
 class DumbEffect(Effect):
@@ -90,7 +83,6 @@ init_boom_zaps(graph, lattice)
 
 CONSOLE = Console(midi, FIELDS, OPERATORS, EFFECTS, BANK, spectrum)
 serve(CONSOLE)
-open_window("http://127.0.0.1:8800/mobile", full_screen=ARGS.full_screen)
 
 
 def load_preset(number: int):
@@ -123,7 +115,7 @@ counted_from = Event.for_now()
 render_len = 0
 gc_len = 0
 
-while True:
+while not CONSOLE.exit_requested():
     t0 = time.time_ns()
 
     # The API thread takes this same lock, so a preset can never land halfway
@@ -176,3 +168,5 @@ while True:
         # dt = PERIOD + x
         # Skip a frame for each frame slower we were
         time.sleep(PERIOD - (dt % PERIOD))
+
+print("exiting to apply lattice-config.json")

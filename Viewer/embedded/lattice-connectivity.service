@@ -1,0 +1,16 @@
+# The panel's connectivity, ahead of the root: the USB port as a MIDI and NCM
+# gadget, and the bridge joining NCM to Ethernet (see lattice-connectivity).
+
+[Unit]
+Description=Lattice connectivity
+After=systemd-modules-load.service sys-kernel-config.mount
+Before=lattice-root.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/lattice-connectivity up
+ExecStop=/usr/local/sbin/lattice-connectivity down
+
+[Install]
+WantedBy=multi-user.target

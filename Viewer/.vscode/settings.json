@@ -1,0 +1,13 @@
+{
+    // `pylattice` is installed editable via setuptools' import-hook finder
+    // (__editable___pylattice_0_1_0_finder.py), which Pylance can't follow
+    // statically. Point it at the source root so auto-imports come out as
+    // `pylattice.x` rather than `py.pylattice.x`.
+    "python.analysis.extraPaths": [
+        "py"
+    ],
+    "python.autoComplete.extraPaths": [
+        "py"
+    ],
+    "python.defaultInterpreterPath": "${workspaceFolder}/py/.venv/bin/python"
+}

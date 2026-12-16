@@ -1,0 +1,162 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>lattice root</title>
+<link rel="stylesheet" href="/static/gateway.css">
+<link rel="stylesheet" href="/static/lattice.css">
+<link rel="stylesheet" href="/static/midi.css">
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  /* The same lever as the mobile UI: everything at twice its px size. */
+  html { zoom: 2; }
+  html, body { height: 100%; margin: 0; overscroll-behavior: none; }
+  body { display: flex; flex-direction: column; background: #111; color: #eee;
+         font: 14px/1.25 system-ui, sans-serif; user-select: none; }
+
+  /* top bar: home, then the name of the screen showing */
+  header { flex: none; display: flex; align-items: stretch; background: #000;
+           border-bottom: 1px solid #333; white-space: nowrap; overflow: hidden; }
+  #home { min-height: 32px; min-width: 42px; padding: 0 .6rem; border: 0;
+          border-right: 1px solid #333; background: transparent; color: #dee; }
+  #home svg { display: block; width: 18px; height: 18px; margin: auto; }
+  #title { display: flex; align-items: center; padding: 0 .7rem; color: #fff; font-size: .9rem; }
+
+  main { flex: 1; min-height: 0; position: relative; }
+  section { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+  section[hidden] { display: none; }
+
+  .diagram { width: 100%; height: 100%; }
+  .diagram .node { cursor: pointer; }
+  .diagram .node rect { fill: #1a1f26; stroke: #6a8fd0; stroke-width: 2; }
+  .diagram .node:active rect { fill: #24334d; }
+  .diagram .node.off { opacity: .35; pointer-events: none; }
+  .diagram .node text { fill: #dee; font-size: 18px; text-anchor: middle; dominant-baseline: central; }
+  .diagram .link { stroke: #8d96a3; stroke-width: 2; marker-end: url(#arrow); }
+  .diagram .label { fill: #8d96a3; font-size: 14px; text-anchor: middle;
+                    paint-order: stroke; stroke: #111; stroke-width: 6px; }
+
+  /* start and stop, under the processes the root runs; the one that does
+     nothing now is dimmed */
+  .diagram .ctl { cursor: pointer; }
+  .diagram .ctl rect { fill: #1a1f26; stroke: #333; stroke-width: 2; }
+  .diagram .ctl:active rect { fill: #24334d; }
+  .diagram .ctl text { fill: #dee; font-size: 15px; text-anchor: middle; dominant-baseline: central; }
+  .diagram .ctl.off { opacity: .35; pointer-events: none; }
+  .diagram .state { fill: #8d96a3; font-size: 13px; text-anchor: middle; }
+  .diagram .state.running { fill: #8c8; }
+</style>
+
+<header>
+  <button id="home" aria-label="Home">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+         stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 11 12 3l9 8M5 9.5V21h5v-6h4v6h5V9.5"/>
+    </svg>
+  </button>
+  <span id="title">Home</span>
+</header>
+
+<main>
+  <section data-screen="Home">
+    <svg class="diagram" viewBox="0 0 1000 360">
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="8" markerHeight="8"
+                orient="auto-start-reverse">
+          <path d="M0 0 10 5 0 10z" fill="#8d96a3"/>
+        </marker>
+      </defs>
+
+      <line class="link" x1="170" y1="105" x2="290" y2="170"/>
+      <line class="link" x1="170" y1="255" x2="290" y2="190"/>
+      <line class="link" x1="440" y1="180" x2="560" y2="180"/>
+      <text class="label" x="500" y="168">Frames</text>
+      <line class="link" x1="710" y1="180" x2="830" y2="180"/>
+      <text class="label" x="770" y="168">Hexnet</text>
+
+      <g class="node" data-screen="MIDI"><rect x="20" y="70" width="150" height="70"/><text x="95" y="105">MIDI</text></g>
+      <g class="node" data-screen="Audio"><rect x="20" y="220" width="150" height="70"/><text x="95" y="255">Audio</text></g>
+      <g class="node off" id="instrument"><rect x="290" y="145" width="150" height="70"/><text x="365" y="180">Instrument</text></g>
+      <g class="node" data-screen="Hexnet Gateway"><rect x="560" y="145" width="150" height="70"/><text x="635" y="180">Hexnet Gateway</text></g>
+      <g class="node" data-screen="Lattice"><rect x="830" y="145" width="150" height="70"/><text x="905" y="180">Lattice</text></g>
+
+      <text class="state" id="instrument-state" x="365" y="134">…</text>
+      <g class="ctl" data-child="instrument" data-action="start"><rect x="290" y="230" width="72" height="36"/><text x="326" y="248">Start</text></g>
+      <g class="ctl" data-child="instrument" data-action="stop"><rect x="368" y="230" width="72" height="36"/><text x="404" y="248">Stop</text></g>
+      <text class="state" id="gateway-state" x="635" y="134">…</text>
+      <g class="ctl" data-child="gateway" data-action="start"><rect x="560" y="230" width="72" height="36"/><text x="596" y="248">Start</text></g>
+      <g class="ctl" data-child="gateway" data-action="stop"><rect x="638" y="230" width="72" height="36"/><text x="674" y="248">Stop</text></g>
+    </svg>
+  </section>
+
+  <section data-screen="MIDI" class="midi" hidden>
+    <div id="midi-list"></div>
+  </section>
+  <section data-screen="Audio" hidden></section>
+  <section data-screen="Hexnet Gateway" class="gw" hidden>
+    <div class="gw-grid" id="gw-grid"></div>
+    <div class="gw-list" id="gw-list"></div>
+  </section>
+  <section data-screen="Lattice" class="lat" hidden>
+    <div class="lat-row">
+      <label>Modules across</label>
+      <button class="lat-step" data-for="lat-across" data-by="-1">−</button>
+      <output id="lat-across"></output>
+      <button class="lat-step" data-for="lat-across" data-by="1">+</button>
+    </div>
+    <div class="lat-row">
+      <label>Modules down</label>
+      <button class="lat-step" data-for="lat-down" data-by="-1">−</button>
+      <output id="lat-down"></output>
+      <button class="lat-step" data-for="lat-down" data-by="1">+</button>
+    </div>
+    <button id="lat-apply" disabled>Apply</button>
+    <div id="lat-note"></div>
+  </section>
+</main>
+
+<script>
+// Show one screen and put its name in the top bar, then tell the screens.
+function show(name) {
+  for (const section of document.querySelectorAll('section'))
+    section.hidden = section.dataset.screen !== name;
+  document.getElementById('title').textContent = name;
+  document.dispatchEvent(new CustomEvent('screen', { detail: name }));
+}
+
+document.getElementById('home').onclick = () => show('Home');
+for (const node of document.querySelectorAll('.node'))
+  node.onclick = () => show(node.dataset.screen);
+
+// The instrument's box opens its UI in a window over this one, once its REST API is up.
+document.getElementById('instrument').onclick = async () => {
+  location.href = await window.pywebview.api.open_instrument();
+};
+
+// Show whether each child runs, and offer only the control that changes that.
+async function refresh(child) {
+  const { state, ready } = await (await fetch(`/${child}`)).json();
+  // The instrument is starting until its REST API answers.
+  const starting = child === 'instrument' && state === 'running' && !ready;
+  if (child === 'instrument')
+    document.getElementById('instrument').classList.toggle('off', !ready);
+  const label = document.getElementById(`${child}-state`);
+  label.textContent = starting ? 'starting' : state;
+  label.classList.toggle('running', state === 'running' && !starting);
+  for (const ctl of document.querySelectorAll(`.ctl[data-child="${child}"]`))
+    ctl.classList.toggle('off', (ctl.dataset.action === 'start') === (state === 'running'));
+}
+
+for (const ctl of document.querySelectorAll('.ctl'))
+  ctl.onclick = async () => {
+    ctl.classList.add('off');
+    await fetch(`/${ctl.dataset.child}/${ctl.dataset.action}`, { method: 'POST' });
+    refresh(ctl.dataset.child);
+  };
+
+const refreshAll = () => { refresh('instrument'); refresh('gateway'); };
+refreshAll();
+setInterval(refreshAll, 1000);
+</script>
+<script type="module" src="/static/gateway.js"></script>
+<script type="module" src="/static/lattice.js"></script>
+<script type="module" src="/static/midi.js"></script>

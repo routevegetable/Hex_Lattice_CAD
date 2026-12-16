@@ -38,6 +38,7 @@ class Spectrum:
     HIGH = 16000        # Hz at the last
 
     WINDOW = 8192       # samples the spectrum is taken over
+    SILENT_RATE = 48000 # Hz the bins are spaced for when there is no input
     POINTS = 256        # frequencies levels and flux are worked out at
     LOG_GAIN = 100      # flux is taken on log(1 + LOG_GAIN * magnitude)
     SHOWN_HALF_LIFE = 30    # ms a flux peak takes to halve in the flux shown
@@ -52,15 +53,23 @@ class Spectrum:
         # How wide each point's band is, in octaves: the space between points.
         self.width = math.log2(self.HIGH / self.LOW) / (self.POINTS - 1)
 
-        self._stream = sd.InputStream(channels=1, dtype="float32")
-        self._stream.start()
+        # The panel can have no audio input, and then the spectrum stays silent.
+        try:
+            sd.query_devices(kind="input")
+        except sd.PortAudioError:
+            print("no audio input - the spectrum stays silent", flush=True)
+            self._stream = None
+        else:
+            self._stream = sd.InputStream(channels=1, dtype="float32")
+            self._stream.start()
 
         self._samples = np.zeros(self.WINDOW, dtype=np.float32)
         self._window = np.hanning(self.WINDOW)
 
         # Each frequency in bins, and the cumulative sums' index for it: bin k
         # spans k - 0.5 to k + 0.5, so edge k + 1 sits at k + 0.5.
-        self.per_bin = self._stream.samplerate / self.WINDOW
+        rate = self.SILENT_RATE if self._stream is None else self._stream.samplerate
+        self.per_bin = rate / self.WINDOW
         self._centres = self.LOW * (self.HIGH / self.LOW) ** np.linspace(0, 1, self.POINTS) / self.per_bin
         self._edges = np.arange(self.WINDOW // 2 + 2)
 
@@ -150,6 +159,8 @@ class Spectrum:
 
     def _read(self, now: Event):
         """Take in whatever the input has, and work the levels and flux out afresh."""
+        if self._stream is None:
+            return
         n = self._stream.read_available
         if n == 0:
             return

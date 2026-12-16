@@ -44,8 +44,8 @@ class Sparks(Effect):
 
         if self._total_trials is None:
             # 2 ends x 4 fibers, independently rolling, per edge - sized off
-            # the actual graph, so it tracks whatever COLS/ROWS hardware.py
-            # is set to rather than a number baked in here.
+            # the actual graph, so it tracks whatever size lattice-config.json
+            # sets rather than a number baked in here.
             self._total_trials = sum(1 for _ in graph.edges()) * 4 * 2
 
         for edge in graph.edges():

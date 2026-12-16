@@ -1,0 +1,4 @@
+# The Mac's Cython build output and bytecode.
+**/*.so
+**/*.c
+**/__pycache__

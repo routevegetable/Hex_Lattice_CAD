@@ -25,6 +25,8 @@ setup(
         extensions,
         # Annotations are left as Python ones, not read as C types.
         compiler_directives={"language_level": 3, "annotation_typing": False},
+        # The generated C goes under build/, not beside the source.
+        build_dir="build/cython",
         nthreads=8,
     ),
     options={"build_ext": {"parallel": 8}},

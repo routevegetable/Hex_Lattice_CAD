@@ -12,7 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import BackgroundTasks, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -20,6 +20,8 @@ from dataclasses import asdict
 
 from pylattice.instrument.console import (Console, ControlInfo, Knob, PresetView,
                                           Rig, Stats)
+from pylattice.instrument import config
+from pylattice.instrument.config import Config, Geometry
 from pylattice.instrument.patch import Patch
 
 STATIC = Path(__file__).parent / "static"
@@ -65,6 +67,13 @@ async def push(socket: WebSocket, hz: float, frame: Callable[[], object]):
 def make_app(console: Console) -> FastAPI:
     app = FastAPI(title="lattice")
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+    # Browsers check with the server before reusing anything they have kept.
+    @app.middleware("http")
+    async def revalidate(request, call_next):
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 
     @app.get("/", response_class=HTMLResponse)
     def page() -> str:
@@ -207,10 +216,44 @@ def make_app(console: Console) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(e)) from None
         return console.read_preset(number)
 
+    @app.get("/status")
+    def status() -> dict[str, bool]:
+        """Polled by the root: answering at all means the REST API is up."""
+        return {"ready": True}
+
+    # lattice-config.json: what the instrument is plugged into. Writing it
+    # changes nothing until /config/apply restarts the instrument.
+    @app.get("/config")
+    def read_config() -> Config:
+        """The config as the file has it, which is what the next start uses."""
+        return config.load()
+
+    @app.get("/config/geometry")
+    def read_geometry() -> Geometry:
+        return config.load().geometry
+
+    @app.put("/config/geometry")
+    def write_geometry(geometry: Geometry) -> Geometry:
+        """Set the lattice's size, in graph columns and rows."""
+        if geometry.cols < 2 or geometry.cols % 2 or geometry.rows < 1:
+            raise HTTPException(status_code=400,
+                                detail="cols must be even and at least 2, rows at least 1")
+        saved = config.load()
+        saved.geometry = geometry
+        config.save(saved)
+        return geometry
+
+    @app.post("/config/apply")
+    def apply_config(after: BackgroundTasks) -> dict[str, str]:
+        """Exit the instrument once this reply is sent, for the system to start it
+        again on the config in the file."""
+        after.add_task(console.request_exit)
+        return {"detail": "exiting"}
+
     return app
 
 
-def serve(console: Console, host: str = "127.0.0.1", port: int = 8800) -> threading.Thread:
+def serve(console: Console, host: str = "0.0.0.0", port: int = 8800) -> threading.Thread:
     """Run the API on its own daemon thread, so the render loop keeps the main one."""
     config = uvicorn.Config(make_app(console), host=host, port=port, log_level="warning")
     server = uvicorn.Server(config)

@@ -7,6 +7,7 @@ frame, so nothing ever renders half a patch.
 import threading
 from dataclasses import dataclass, field
 
+
 from pylattice.examples.midi import CCMeta, MIDI
 from pylattice.examples.tempo import Event
 from pylattice.instrument.gradients import GLOBAL_GRADIENTS
@@ -185,6 +186,7 @@ class Console:
         self._by_effect: dict[str, Effect] = named(effects, Effect)
         self._stats = Stats()
         self._selected: int | None = None
+        self._exit = threading.Event()
 
     def controls(self) -> list[ControlInfo]:
         """Every control the instrument watches, and what for.
@@ -401,3 +403,10 @@ class Console:
                 selected=self._selected,
                 size=self._bank.size,
             )
+
+    def request_exit(self):
+        """Ask the render loop to stop, so the instrument exits and is restarted."""
+        self._exit.set()
+
+    def exit_requested(self) -> bool:
+        return self._exit.is_set()

@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# The panel's USB device port as one gadget - MIDI and an NCM network link - and
+# a bridge, br0, joining that link to the Ethernet port. br0 carries only its
+# IPv6 link-local address, which avahi advertises as lattice.local.
+#
+#   lattice-connectivity up|down
+set -euo pipefail
+
+GADGET=/sys/kernel/config/usb_gadget/lattice
+PORT=eth0
+
+# Stable addresses for the NCM link's two ends, so the host sees the same
+# network device each time: locally administered, from the machine id.
+HASH=$(md5sum /etc/machine-id | cut -c1-10 | sed 's/../&:/g; s/:$//')
+DEV_ADDR="02:$HASH"
+HOST_ADDR="06:$HASH"
+
+up() {
+    modprobe libcomposite
+
+    mkdir "$GADGET"
+    cd "$GADGET"
+    echo 0x1d6b > idVendor          # Linux Foundation
+    echo 0x0104 > idProduct         # Multifunction Composite Gadget
+    echo 0x0100 > bcdDevice
+    echo 0x0200 > bcdUSB
+    # Miscellaneous / interface association, so hosts bind NCM and MIDI each.
+    echo 0xef > bDeviceClass
+    echo 0x02 > bDeviceSubClass
+    echo 0x01 > bDeviceProtocol
+
+    mkdir strings/0x409
+    tr -d '\0' < /proc/device-tree/serial-number > strings/0x409/serialnumber
+    echo "Lattice" > strings/0x409/manufacturer
+    echo "Lattice" > strings/0x409/product
+
+    mkdir configs/c.1 configs/c.1/strings/0x409
+    echo "MIDI + network" > configs/c.1/strings/0x409/configuration
+    echo 250 > configs/c.1/MaxPower
+
+    mkdir functions/ncm.usb0
+    echo "$DEV_ADDR" > functions/ncm.usb0/dev_addr
+    echo "$HOST_ADDR" > functions/ncm.usb0/host_addr
+    mkdir functions/midi.usb0
+
+    ln -s functions/ncm.usb0 configs/c.1/
+    ln -s functions/midi.usb0 configs/c.1/
+    ls /sys/class/udc > UDC
+
+    local usb
+    usb=$(cat functions/ncm.usb0/ifname)
+
+    # br0 keeps the Ethernet port's address, and so the same link-local address.
+    ip link add br0 address "$(cat /sys/class/net/$PORT/address)" type bridge
+    for member in "$PORT" "$usb"; do
+        echo 1 > "/proc/sys/net/ipv6/conf/$member/disable_ipv6"
+        ip link set "$member" master br0
+        ip link set "$member" up
+    done
+    ip link set br0 up
+}
+
+down() {
+    ip link del br0
+    echo 0 > "/proc/sys/net/ipv6/conf/$PORT/disable_ipv6"
+
+    cd "$GADGET"
+    echo "" > UDC
+    rm configs/c.1/ncm.usb0 configs/c.1/midi.usb0
+    rmdir configs/c.1/strings/0x409 configs/c.1 functions/ncm.usb0 functions/midi.usb0 strings/0x409
+    cd /
+    rmdir "$GADGET"
+}
+
+case "${1:-}" in
+    up) up ;;
+    down) down ;;
+    *) echo "usage: $0 up|down" >&2; exit 1 ;;
+esac

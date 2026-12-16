@@ -1,0 +1,17 @@
+/* The lattice screen: a stepper for each of its sides, and apply. */
+section.lat { flex-direction: column; gap: 14px; }
+
+.lat-row { display: flex; align-items: stretch; border: 1px solid #333; }
+.lat-row label { width: 9rem; display: flex; align-items: center; padding: 0 .8rem;
+                 color: #8d96a3; font-size: .9rem; border-right: 1px solid #333; }
+.lat-row output { width: 4rem; display: flex; align-items: center; justify-content: center;
+                  font-size: 1.3rem; font-variant-numeric: tabular-nums; color: #fff;
+                  border-left: 1px solid #333; border-right: 1px solid #333; }
+.lat-step { width: 52px; min-height: 44px; border: 0; background: #1a1f26; color: #dee;
+            font: inherit; font-size: 1.3rem; }
+.lat-step:active, #lat-apply:active { background: #24334d; }
+
+#lat-apply { min-width: 10rem; min-height: 40px; border: 1px solid #333; background: #1a1f26;
+             color: #dee; font: inherit; font-size: 1rem; }
+#lat-apply:disabled { opacity: .35; }
+#lat-note { min-height: 1.2em; color: #8d96a3; font-size: .8rem; }

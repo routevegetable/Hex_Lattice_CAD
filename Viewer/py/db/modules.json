@@ -1,0 +1,42 @@
+{
+  "b8:27:eb:53:b4:c8": {
+    "name": "2-0",
+    "app": "app.bin"
+  },
+  "b8:27:eb:71:8b:77": {
+    "name": "4-1",
+    "app": "app.bin"
+  },
+  "b8:27:eb:37:a2:37": {
+    "name": "2-1",
+    "app": "app.bin"
+  },
+  "b8:27:eb:3b:80:c3": {
+    "name": "0-1",
+    "app": "app.bin"
+  },
+  "b8:27:eb:31:7e:c5": {
+    "name": "4-0",
+    "app": "app.bin"
+  },
+  "b8:27:eb:3a:a7:9e": {
+    "name": "0-0",
+    "app": "app.bin"
+  },
+  "b8:27:eb:4a:e3:2b": {
+    "name": "1-0",
+    "app": "app.bin"
+  },
+  "b8:27:eb:54:ff:42": {
+    "name": "3-1",
+    "app": "app.bin"
+  },
+  "b8:27:eb:30:cc:32": {
+    "name": "3-0",
+    "app": "app.bin"
+  },
+  "b8:27:eb:06:31:7e": {
+    "name": "1-1",
+    "app": "app.bin"
+  }
+}

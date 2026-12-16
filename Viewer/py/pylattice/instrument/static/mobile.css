@@ -215,7 +215,7 @@ main { flex: 1; position: relative; overflow: hidden; }
 
 /* a constant is dragged, not typed */
 input[type=range] { flex: 1; min-width: 5rem; max-width: 12rem; height: 24px;
-                    accent-color: #6a8fd0; margin: 0 .3rem 0 0; }
+                    accent-color: #6a8fd0; margin: 0 .3rem 0 0; touch-action: none; }
 .num { min-width: 2.4rem; text-align: right; color: #9bd; font-size: .8rem;
        font-variant-numeric: tabular-nums; }
 
@@ -369,3 +369,9 @@ table.timing td.load span { position: relative; }
 .beat-light { display: inline-block; width: 12px; height: 12px; border-radius: 50%; opacity: .15; flex: none; }
 .show-range { min-width: 28px; min-height: 24px; background: #1c1c1c; border: 1px solid #333; opacity: .45; font: inherit; }
 .show-range.on { background: #24334d; opacity: 1; }
+
+/* the way back to the root, first in the header */
+#home-chip { min-height: 32px; min-width: 42px; padding: 0 .6rem; border: 0;
+             border-right: 1px solid #333; background: transparent; color: #dee; }
+#home-chip svg { display: block; width: 18px; height: 18px; margin: auto; }
+#home-chip[hidden] { display: none; }

@@ -1,20 +1,20 @@
-"""What the instrument is plugged into: the lattice, and the box on the desk.
+"""What the instrument is plugged into: the lattice, and the box on the desk,
+as lattice-config.json describes them.
 
-These are module-level singletons because there is one of each per process -
-importing this opens the MIDI port.
+These are module-level singletons because there is one of each per process.
 """
 
 from pylattice.examples.midi import MIDI
 from pylattice.graph import Graph
+from pylattice.instrument import config
 from pylattice.lattice_writer import LatticeWriter
 
-COLS = 10
-ROWS = 2
+CONFIG = config.load()
 
-graph = Graph(COLS, ROWS)
-lattice = LatticeWriter(COLS / 2, ROWS)
-# midi = MIDI('Arturia BeatStep Pro Arturia BeatStepPro')
-midi = MIDI()
+graph = Graph(CONFIG.geometry.cols, CONFIG.geometry.rows)
+lattice = LatticeWriter(CONFIG.geometry.cols / 2, CONFIG.geometry.rows)
+# Read again at each check, so a port chosen through the root is picked up live.
+midi = MIDI(lambda: config.load().midi.in_port)
 
 # BSP control mode. Knobs KA1-KB8 are CCs, pads PA1-PB8 are notes; row A is
 # the top/upper one.
