@@ -20,8 +20,8 @@ from dataclasses import asdict
 
 from pylattice.instrument.console import (Console, ControlInfo, Knob, PresetView,
                                           Rig, Stats)
-from pylattice.instrument import config
-from pylattice.instrument.config import Config, Geometry
+from pylattice import config
+from pylattice.config import Config, Geometry
 from pylattice.instrument.patch import Patch
 
 STATIC = Path(__file__).parent / "static"
@@ -253,12 +253,13 @@ def make_app(console: Console) -> FastAPI:
     return app
 
 
-def serve(console: Console, host: str = "0.0.0.0", port: int = 8800) -> threading.Thread:
+def serve(console: Console, port: int = 8800) -> threading.Thread:
     """Run the API on its own daemon thread, so the render loop keeps the main one."""
-    config = uvicorn.Config(make_app(console), host=host, port=port, log_level="warning")
+    # An empty host listens on IPv4 and IPv6.
+    config = uvicorn.Config(make_app(console), host="", port=port, log_level="warning")
     server = uvicorn.Server(config)
 
     thread = threading.Thread(target=server.run, name="lattice-api", daemon=True)
     thread.start()
-    print(f"api on http://{host}:{port}")
+    print(f"api on port {port}")
     return thread

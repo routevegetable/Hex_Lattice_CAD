@@ -4,17 +4,19 @@ as lattice-config.json describes them.
 These are module-level singletons because there is one of each per process.
 """
 
-from pylattice.examples.midi import MIDI
+import mido
+
+from pylattice.examples.midi import MIDI, loopback
 from pylattice.graph import Graph
-from pylattice.instrument import config
+from pylattice import config
 from pylattice.lattice_writer import LatticeWriter
 
 CONFIG = config.load()
 
 graph = Graph(CONFIG.geometry.cols, CONFIG.geometry.rows)
 lattice = LatticeWriter(CONFIG.geometry.cols / 2, CONFIG.geometry.rows)
-# Read again at each check, so a port chosen through the root is picked up live.
-midi = MIDI(lambda: config.load().midi.in_port)
+# The track input arrives on the loopback, from the MIDI router.
+midi = MIDI(loopback(mido.get_input_names()))
 
 # BSP control mode. Knobs KA1-KB8 are CCs, pads PA1-PB8 are notes; row A is
 # the top/upper one.

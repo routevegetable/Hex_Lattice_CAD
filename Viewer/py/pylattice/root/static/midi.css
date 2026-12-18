@@ -1,7 +1,9 @@
-/* The MIDI screen: one row per input, the chosen one lit. */
+/* The MIDI screen: the track input and the sync source, one row per input each,
+   the chosen one lit. */
 section.midi { flex-direction: column; align-items: stretch; justify-content: flex-start;
                overflow-y: auto; color: #8d96a3; }
-#midi-list:not(:has(button)) { padding: .8rem; }
+section.midi h2 { margin: .9rem .9rem .3rem; font-size: .75rem; font-weight: 600;
+                  letter-spacing: .05em; text-transform: uppercase; }
 
 .midi-input { width: 100%; display: flex; flex-direction: column; align-items: flex-start;
               gap: 2px; min-height: 48px; padding: .4rem .9rem; border: 0;

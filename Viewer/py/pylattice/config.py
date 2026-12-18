@@ -1,11 +1,13 @@
 """What this instrument is plugged into, read from lattice-config.json in the
 working directory at startup.
 
-    {"geometry": {"cols": 10, "rows": 2}, "midi": {"in_port": "f_midi:f_midi"}}
+    {"geometry": {"cols": 10, "rows": 2},
+     "midi": {"track_input": "f_midi:f_midi", "sync_source": null}}
 
 The root rewrites the file. The geometry is read only as the instrument
-starts; the MIDI input is read again every second, so a change of port is
-picked up live. A missing file, or a missing section, means the defaults below.
+starts; the MIDI router keeps reading the MIDI section, so a change of port is
+picked up live. A missing file, or a missing section, means the
+defaults below.
 """
 
 import json
@@ -24,9 +26,11 @@ class Geometry:
 
 @dataclass
 class MidiConfig:
-    """The MIDI input to listen to, by its name without ALSA's numbers (see
-    midi.port_key). None is the first one listed."""
-    in_port: str | None = None
+    """The MIDI router's inputs, by name without ALSA's numbers (see
+    midi.port_key); None for none. The track input's notes and CCs go to the
+    instrument, and the sync source's clock to every output."""
+    track_input: str | None = None
+    sync_source: str | None = None
 
 
 @dataclass
@@ -43,4 +47,7 @@ def load() -> Config:
 
 
 def save(config: Config) -> None:
-    PATH.write_text(json.dumps(asdict(config), indent=2) + "\n")
+    """Write the config whole, so a reader never sees half of it."""
+    partial = PATH.with_name(PATH.name + ".partial")
+    partial.write_text(json.dumps(asdict(config), indent=2) + "\n")
+    partial.replace(PATH)

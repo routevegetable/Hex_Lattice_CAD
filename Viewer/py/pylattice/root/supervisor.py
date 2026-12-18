@@ -1,6 +1,6 @@
-"""The root's child processes - the instrument and the gateway - each started
-with the root, then started, stopped and reloaded through the API, and its
-output kept for the API to show."""
+"""The root's child processes - the instrument, the gateway and the MIDI
+router - each started with the root, then started, stopped and reloaded
+through the API, and its output kept for the API to show."""
 
 import os
 import subprocess

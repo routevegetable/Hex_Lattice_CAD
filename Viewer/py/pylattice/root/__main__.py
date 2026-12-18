@@ -1,7 +1,7 @@
 """The panel's shell: always on, in one window with a page of its own, from
-which the window goes over to the instrument's UI. It runs the instrument and the
-hexnet gateway too, as its children, in the same working directory (see
-supervisor).
+which the window goes over to the instrument's UI. It runs the instrument, the
+hexnet gateway and the MIDI router too, as its children, in the same working
+directory (see supervisor).
 
     python -m pylattice.root [--full-screen] [--port 8700] [--instrument URL]
 
@@ -33,9 +33,9 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from pylattice.instrument import config
-from pylattice.examples.midi import port_key
-from pylattice.instrument.config import Geometry, MidiConfig
+from pylattice import config
+from pylattice.examples.midi import is_connection, is_loopback, port_key
+from pylattice.config import Geometry, MidiConfig
 from pylattice.root.supervisor import Supervisor
 
 STATIC = Path(__file__).parent / "static"
@@ -215,19 +215,21 @@ def make_app(shell: Shell, instrument: Supervisor, gateway: Supervisor,
 
     @app.get("/midi")
     def read_midi() -> dict:
-        """The MIDI inputs to choose from - each one mido lists, and the one
-        lattice-config.json names if it is not listed - and which that is."""
-        wanted = config.load().midi.in_port
-        present = {port_key(name) for name in mido.get_input_names()}
-        keys = sorted(present | ({wanted} if wanted else set()))
-        return {"in_port": wanted,
+        """The MIDI router's track input and sync source, and the inputs to
+        choose them from - each device mido lists but the loopback, and the ones
+        lattice-config.json names if they are not listed."""
+        midi = config.load().midi
+        present = {port_key(name) for name in mido.get_input_names()
+                   if not is_loopback(name) and not is_connection(name)}
+        chosen = {midi.track_input, midi.sync_source} - {None}
+        return {**asdict(midi),
                 "inputs": [{"name": key, "present": key in present,
                             "label": MIDI_LABELS.get(key.split(":")[-1], key.split(":")[-1])}
-                           for key in keys]}
+                           for key in sorted(present | chosen)]}
 
     @app.put("/midi")
     def write_midi(midi: MidiConfig) -> MidiConfig:
-        """Set the MIDI input in lattice-config.json; the instrument opens it within a second."""
+        """Set the MIDI router's inputs in lattice-config.json; it follows within a second."""
         saved = config.load()
         saved.midi = midi
         config.save(saved)
@@ -269,8 +271,9 @@ def main():
                                      "--cors-origin", f"http://127.0.0.1:{args.port}",
                                      *(arg for iface in args.gateway_iface
                                        for arg in ("--iface", iface))])
+    router = Supervisor("router", [sys.executable, "-m", "pylattice.midi_router"])
 
-    for child in (instrument, gateway):
+    for child in (router, instrument, gateway):
         atexit.register(child.stop)
         child.start()
 

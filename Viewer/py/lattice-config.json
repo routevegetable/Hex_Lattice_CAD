@@ -1,0 +1,10 @@
+{
+  "geometry": {
+    "cols": 10,
+    "rows": 2
+  },
+  "midi": {
+    "track_input": "IAC Driver Bus 2",
+    "sync_source": null
+  }
+}

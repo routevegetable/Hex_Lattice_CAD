@@ -2,7 +2,6 @@ from enum import StrEnum, auto
 import os
 import re
 import sys
-import time
 from dataclasses import dataclass, field
 from typing import Callable, Literal
 import mido
@@ -138,21 +137,44 @@ def port_key(name: str) -> str:
     return re.sub(r" \d+:\d+$", "", name)
 
 
-class MIDI:
-    RETRY_S = 1.0       # how often the input is checked for, and opened if it can be
+# The bus the MIDI router writes the track input to, and the instrument reads,
+# by port_key: the IAC Driver's first bus on a Mac, Midi Through under ALSA.
+# Any other buses are inputs like the rest.
+LOOPBACKS = ("IAC Driver Bus 1", "Midi Through:Midi Through Port-0")
 
-    def __init__(self, port: Callable[[], str | None]):
+
+# Under ALSA, each port a program opens through rtmidi is listed as a port of
+# its own, the other way round: an open input as an output, and an open output
+# as an input. They are programs' connections, not devices.
+RTMIDI_CLIENTS = ("RtMidiIn Client:", "RtMidiOut Client:")
+
+
+def is_loopback(name: str) -> bool:
+    return port_key(name) in LOOPBACKS
+
+
+def is_connection(name: str) -> bool:
+    return name.startswith(RTMIDI_CLIENTS)
+
+
+def loopback(names: list[str]) -> str:
+    """The first loopback port among `names`."""
+    for name in names:
+        if is_loopback(name):
+            return name
+    raise RuntimeError("no MIDI loopback port: on a Mac, turn on the IAC Driver in Audio MIDI Setup")
+
+
+class MIDI:
+    def __init__(self, port: str):
         # mido reaches for python-rtmidi by default, which cannot build on
         # PyPy. portmidi talks to CoreMIDI through ctypes instead, so it needs
         # nothing compiled. An explicit MIDO_BACKEND still wins.
         if sys.implementation.name == 'pypy' and not os.environ.get('MIDO_BACKEND'):
             mido.set_backend('mido.backends.portmidi')
 
-        # The port to listen to, by port_key, asked again at each check; None
-        # for the first one listed. Until it can be opened, nothing is heard.
-        self._wanted = port
-        self._m: mido.ports.BaseInput | None = None
-        self._checked = -self.RETRY_S
+        self._m = mido.open_input(port)
+        print(f"MIDI input {port!r} open", flush=True)
         self._notes: dict[int, NoteState] = {}
 
         # Note number -> the pad it counts as. Applied on the way in and on
@@ -172,38 +194,7 @@ class MIDI:
         # the messages either side of it.
         self.load_program: Callable[[int], None] = lambda program: None
 
-    def _keep_open(self):
-        """Close the input if it has gone or another is wanted, and open the
-        wanted one if it is there - at most once a RETRY_S."""
-        now = time.monotonic()
-        if now - self._checked < self.RETRY_S:
-            return
-        self._checked = now
-
-        wanted = self._wanted()
-        names = mido.get_input_names()
-        if self._m is not None:
-            if self._m.name in names and (wanted is None or port_key(self._m.name) == wanted):
-                return
-            print(f"MIDI input {self._m.name!r} closed", flush=True)
-            self._m.close()
-            self._m = None
-
-        name = next((n for n in names if wanted is None or port_key(n) == wanted), None)
-        if name is None:
-            return
-        try:
-            self._m = mido.open_input(name)
-        except OSError as e:                    # gone again since it was listed
-            print(f"MIDI input {name!r}: {e}", flush=True)
-            return
-        print(f"MIDI input {name!r} open", flush=True)
-
     def tick(self):
-        self._keep_open()
-        if self._m is None:
-            return
-
         msg: mido.Message
         # Consume any pending MIDI messages, in the order they arrived
         while msg := self._m.poll():
