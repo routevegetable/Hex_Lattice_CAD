@@ -21,7 +21,7 @@ from dataclasses import asdict
 from pylattice.instrument.console import (Console, ControlInfo, Knob, PresetView,
                                           Rig, Stats)
 from pylattice import config
-from pylattice.config import Config, Geometry
+from pylattice.config import Config
 from pylattice.instrument.patch import Patch
 
 STATIC = Path(__file__).parent / "static"
@@ -221,27 +221,12 @@ def make_app(console: Console) -> FastAPI:
         """Polled by the root: answering at all means the REST API is up."""
         return {"ready": True}
 
-    # lattice-config.json: what the instrument is plugged into. Writing it
-    # changes nothing until /config/apply restarts the instrument.
+    # lattice-config.json: what the instrument is plugged into. The root writes
+    # it, and /config/apply restarts the instrument on it.
     @app.get("/config")
     def read_config() -> Config:
         """The config as the file has it, which is what the next start uses."""
         return config.load()
-
-    @app.get("/config/geometry")
-    def read_geometry() -> Geometry:
-        return config.load().geometry
-
-    @app.put("/config/geometry")
-    def write_geometry(geometry: Geometry) -> Geometry:
-        """Set the lattice's size, in graph columns and rows."""
-        if geometry.cols < 2 or geometry.cols % 2 or geometry.rows < 1:
-            raise HTTPException(status_code=400,
-                                detail="cols must be even and at least 2, rows at least 1")
-        saved = config.load()
-        saved.geometry = geometry
-        config.save(saved)
-        return geometry
 
     @app.post("/config/apply")
     def apply_config(after: BackgroundTasks) -> dict[str, str]:
