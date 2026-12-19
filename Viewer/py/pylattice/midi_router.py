@@ -37,6 +37,7 @@ to read, or the choices have changed.
 import mmap
 import os
 import signal
+import socket
 import struct
 import tempfile
 import threading
@@ -272,11 +273,12 @@ def _seq_ports() -> list[str] | None:
             if line.startswith(("Client", "  Port"))]
 
 
-def _follow_manual(router: Router):
-    """Take manual sync on and off as the root signals it."""
+def _follow_manual(router: Router, wakeups: socket.socket):
+    """Take manual sync on and off as the root signals it: a byte on `wakeups`
+    for each signal caught, whichever thread caught it."""
     while True:
-        signal.sigwait({MANUAL_SIGNAL})
-        router._choose_manual(MANUAL_SYNC.exists())
+        if wakeups.recv(1)[0] == MANUAL_SIGNAL:
+            router._choose_manual(MANUAL_SYNC.exists())
 
 
 def main():
@@ -284,16 +286,22 @@ def main():
     # interrupt stops the main thread and the exit then waits on beat-link's
     # threads for ever.
     signal.signal(signal.SIGINT, signal.SIG_DFL)
-    # Only the thread waiting for it takes the signal: blocked here before any
-    # other thread starts, and so in every thread started after.
-    signal.pthread_sigmask(signal.SIG_BLOCK, {MANUAL_SIGNAL})
+    # Caught rather than left to kill the process, in whichever thread the
+    # kernel hands it to; the catch writes it to the wakeup socket at once.
+    wakeups, caught = socket.socketpair()
+    caught.setblocking(False)
+    signal.set_wakeup_fd(caught.fileno(), warn_on_full_buffer=False)
+    signal.signal(MANUAL_SIGNAL, lambda *_: None)
+    parent = os.getppid()
     router = Router()
     router._choose_manual(MANUAL_SYNC.exists())
-    threading.Thread(target=_follow_manual, args=(router,), name="manual-sync",
+    threading.Thread(target=_follow_manual, args=(router, wakeups), name="manual-sync",
                      daemon=True).start()
-    while True:
+    # Exit once whatever started the router has gone, rather than running on as an orphan.
+    while os.getppid() == parent:
         router.rescan()
         time.sleep(RESCAN_S)
+    print(f"parent {parent} gone, exiting", flush=True)
 
 
 if __name__ == "__main__":

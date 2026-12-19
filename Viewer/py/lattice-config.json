@@ -5,6 +5,9 @@
   },
   "midi": {
     "track_input": "IAC Driver Bus 2",
-    "sync_source": null
+    "sync_source": "IAC Driver Bus 2"
+  },
+  "dj_link": {
+    "follow": null
   }
 }

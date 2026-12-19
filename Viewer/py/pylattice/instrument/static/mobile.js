@@ -20,7 +20,7 @@ const post = (p, body) => send('POST', p, body);
 const put = (p, body) => send('PUT', p, body);
 
 // Three tabs up top; the bar under them is whatever that tab needs.
-const TABS = [['effects', 'Effects'], ['audio', 'Audio'], ['controls', 'Controls'], ['system', 'System']];
+const TABS = [['effects', 'Effects'], ['audio', 'Audio'], ['system', 'System']];
 const SECTIONS = [['stats', 'Stats'], ['timing', 'Timing'], ['midi', 'MIDI'],
                   ['presets', 'Presets'], ['surface', 'Surface']];
 
@@ -31,7 +31,6 @@ let dirty = false;          // whether those two differ
 let views = {};             // every preset, live against stored - fetched on demand
 let controls = [];          // every knob and pad the instrument watches
 let tab = 'effects';        // which tab is showing
-let chosen = null;          // field showing its details, on Controls
 let section = 'stats';      // which part of System
 let active = null;          // effect showing its slots
 let open = null;            // "effect.slot" of the expanded slot, one at a time
@@ -102,26 +101,11 @@ function opsIn(node) {
   return [];
 }
 
-// The fields the effects in the chain name. Anything else is not part of
-// what is playing, so it has no business in the list.
-function fieldsInUse() {
-  const on = activeEffects();
-  const names = new Set();
-
-  for (const [key, tree] of Object.entries(patch.slots))
-    if (on.includes(effectOf(key))) for (const n of fieldsIn(tree)) names.add(n);
-
-  return [...names].sort((a, b) => a.localeCompare(b));
-}
-
 // The controls something owns. A comment is `owner.role`, and the owner can
 // be a field or an effect - whichever asked the box for the knob. So an
 // effect that takes controls of its own is found the same way a field is.
 const controlsOwnedBy = (name) => controls.filter(
     c => c.kind === 'cc' && c.comments.some(t => t.startsWith(name + '.')));
-
-// The CC numbers one of them listens to.
-const knobsOf = (name) => new Set(controlsOwnedBy(name).map(c => c.number));
 
 // What a CC number is for. /controls says, one entry per named control, so a
 // number two things listen to turns up twice. The socket carries values only:
@@ -219,10 +203,6 @@ function dragTo(meta, from, dy) {
 // the controls screen for the same reason a field does - something on the desk
 // moves them - so they are listed beside the fields rather than only being
 // reachable through the effect they belong to.
-const effectsWithControls = () => activeEffects()
-    .filter(name => controlsOwnedBy(name).length)
-    .sort((a, b) => a.localeCompare(b));
-
 // The knobs behind an expression: every control belonging to a field or an
 // operator it names. It grows as either is added, because it is read off the
 // tree being edited.
@@ -243,11 +223,34 @@ function controlsFor(tree) {
   const fields = fieldsIn(tree);
   const ops = opsIn(tree);
 
-  return controls.filter(c => c.kind === 'cc' && c.comments.some((t) => {
+  return controls.filter(c => c.kind === 'cc' && ownerIn(c, fields, ops) !== null);
+}
+
+// Which of these fields or operators owns a control, by the rule above, as the
+// name in front of the dot; null if none of them does.
+function ownerIn(c, fields, ops) {
+  for (const t of c.comments) {
     const prefix = t.split('.')[0];
-    return fields.includes(prefix)
-        || ops.some(n => n === prefix || n.startsWith(prefix + '_'));
-  }));
+    if (fields.includes(prefix) || ops.some(n => n === prefix || n.startsWith(prefix + '_')))
+      return prefix;
+  }
+  return null;
+}
+
+// Every knob and pad an effect uses, by owner: the effect's own, and those of
+// each field and operator in its slots, edits in progress included.
+function effectControls(name) {
+  const trees = slotKeys(name).map(treeFor);
+  const fields = [name, ...trees.flatMap(fieldsIn)];
+  const ops = trees.flatMap(opsIn);
+  const owned = new Map();
+
+  for (const c of controls) {
+    if (c.hidden) continue;
+    const owner = ownerIn(c, fields, ops);
+    if (owner !== null) owned.set(owner, [...(owned.get(owner) ?? []), c]);
+  }
+  return owned;
 }
 
 const effectOf = (key) => key.split('.')[0];
@@ -795,6 +798,7 @@ function redrawSlot(key, tree) {
 function drawSlots() {
   const box = document.getElementById('page');
   box.innerHTML = '';
+  box.append(surfaceMap(effectControls(active)));
 
   // Knobs the effect itself owns, as against the ones behind whatever is
   // patched into its slots. They belong to the effect rather than to any
@@ -1265,8 +1269,6 @@ async function load() {
 
   if (!Object.keys(knobs).length) knobs = seedKnobs();
 
-  if (!rig.fields.some(f => f.name === chosen)) chosen = null;
-
   showPreset(await get(`/presets/${rig.selected}`));
 }
 
@@ -1345,14 +1347,6 @@ function drawSubBar() {
     add.textContent = '\u2795';
     add.onclick = openAdd;
     bar.append(add);
-  } else if (tab === 'controls') {
-    for (const name of fieldsInUse())
-      cell(name, `${usedBy(name).length} in use`, name === chosen,
-           () => { chosen = name; drawSubBar(); drawPage(); });
-
-    for (const name of effectsWithControls())
-      cell(name, 'effect', name === chosen,
-           () => { chosen = name; drawSubBar(); drawPage(); });
   } else if (tab === 'system') {
     for (const [key, label] of SECTIONS)
       cell(label, '', key === section,
@@ -1366,16 +1360,8 @@ const inUse = () => rangeDrag !== null || document.activeElement?.closest?.('#pa
 
 function drawPage() {
   if (tab === 'effects') return drawSlots();
-  if (tab === 'controls') return drawFieldPage();
   if (tab === 'audio') return drawAudioPage();
   return drawSystemPage();
-}
-
-// Every slot whose expression names a field, however deep in it.
-function usedBy(name) {
-  const mentions = (n) => n === name ||
-      (n !== null && typeof n === 'object' && n.args.some(mentions));
-  return Object.keys(patch.slots).filter(k => mentions(patch.slots[k]));
 }
 
 function infoRow(name, value) {
@@ -1388,10 +1374,10 @@ function infoRow(name, value) {
   return el;
 }
 
-// ---- Controls: what a field is, what drives it, and who listens ----------
+// ---- Surface: the box on the desk -----------------------------------------
 
 // The picture is fetched rather than built, so a different box is a different
-// file rather than different code.
+// file rather than different code. Its controls are named cc-N and note-N.
 async function loadSurface() {
   const chosenBox = surfaces[surfaceId];
   surfaceSvg = '';
@@ -1399,13 +1385,17 @@ async function loadSurface() {
   if (!chosenBox) return;
 
   try {
-    surfaceSvg = await fetch(chosenBox.svg).then(r => r.text());
+    surfaceSvg = await fetch(chosenBox.controls_svg).then(r => r.text());
   } catch (e) { /* no picture; the page still works without one */ }
 }
 
-// The box, with whatever the chosen field listens to lit up. The mapping says
-// which element in the drawing each CC number is.
-function knobDiagram() {
+const OWNER_COLOURS = ['#6fc3df', '#e0b070', '#7fc97f', '#d67fd0', '#e07070',
+                       '#c0c060', '#8f9cf0', '#f09a6a'];
+
+// The box with every control in `owned` lit in its owner's colour, and a key
+// beside it from owner to colour. A control the box has nothing for is named
+// in the key instead.
+function surfaceMap(owned = new Map()) {
   const box = document.createElement('div');
   box.className = 'surface';
 
@@ -1414,108 +1404,40 @@ function knobDiagram() {
     return box;
   }
 
-  box.innerHTML = surfaceSvg;
+  const picture = document.createElement('div');
+  picture.className = 'picture';
+  picture.innerHTML = surfaceSvg;
+  box.append(picture);
 
-  const where = surfaces[surfaceId].ccs ?? {};
-  const lit = chosen === null ? new Set() : knobsOf(chosen);
+  if (!owned.size) return box;
 
-  for (const cc of lit) {
-    // A control can sit on a CC this box has no knob for - something mapped
-    // by hand, or an effect's own knob that was never on the desk. There is
-    // nothing to light, and `#` on its own is not a selector.
-    const id = where[cc];
-    if (!id) continue;
+  const key = document.createElement('ul');
+  key.className = 'key';
 
-    const spot = box.querySelector(`#${CSS.escape(id)}`);
-    if (spot) spot.classList.add('lit');
-  }
+  [...owned.keys()].sort((a, b) => a.localeCompare(b)).forEach((owner, i) => {
+    const colour = OWNER_COLOURS[i % OWNER_COLOURS.length];
+    const missing = [];
 
-  return box;
-}
+    for (const c of owned.get(owner)) {
+      const spot = picture.querySelector(`#${c.kind}-${c.number}`);
+      if (!spot) { missing.push(`${c.kind} ${c.number}`); continue; }
+      spot.classList.add('lit');
+      spot.style.setProperty('--owner', colour);
+    }
 
-// Every control whose CC or knob position differs between live and stored.
-function controlChanges() {
-  const byName = new Map(controls.filter(c => c.kind === 'cc')
-                                 .map(c => [c.comments[0], c]));
-  const names = new Set([...byName.keys(), ...Object.keys(patch.cc_map),
-                         ...Object.keys(stored.cc_map)]);
-
-  return [...names].sort().flatMap((name) => {
-    const c = byName.get(name);
-    const from = stored.cc_map[name] ?? c?.default;
-    const to = patch.cc_map[name] ?? c?.default;
-    const was = stored.ccs[from];
-    const now = c && liveValue(c);
-
-    return from !== to || (c && was !== now) ? [{name, from, to, was, now, cc: c?.number}] : [];
+    const item = document.createElement('li');
+    item.style.setProperty('--owner', colour);
+    item.textContent = owner;
+    if (missing.length) {
+      const note = document.createElement('small');
+      note.textContent = `${missing.join(', ')} not on this box`;
+      item.append(note);
+    }
+    key.append(item);
   });
-}
 
-function changesList() {
-  const box = document.createElement('div');
-  const found = controlChanges();
-
-  box.append(infoRow('changed since saved', found.length || 'nothing'));
-
-  for (const {name, from, to, was, now, cc} of found) {
-    const meta = metaFor(name);
-    const parts = [];
-
-    if (from !== to) parts.push(`cc ${from ?? 'default'} \u2192 ${to ?? 'default'}`);
-
-    if (now !== undefined && was !== now)
-      parts.push(`cc ${cc} changed to ${now} {${readOut(meta, now)}}`);
-
-    box.append(infoRow(name, parts.join(' \u00b7 ')));
-  }
-
+  box.append(key);
   return box;
-}
-
-function drawFieldPage() {
-  const box = document.getElementById('page');
-  box.innerHTML = '';
-  box.append(knobDiagram());
-
-  if (chosen === null) {
-    box.insertAdjacentHTML('beforeend',
-        '<p class="hint">Pick a field or an effect above to see which knobs it '
-        + 'listens to.</p>');
-    box.append(changesList());
-    return;
-  }
-
-  const info = rig.fields.find(f => f.name === chosen);
-  const asEffect = !info && chosen in rig.effects;
-  box.append(infoRow('kind', info ? info.kind : (asEffect ? 'effect' : '?')));
-
-  // A control says what it is for as `owner.role`, so its own name is the
-  // prefix to look for - an effect's and a field's read the same way.
-  const mine = controlsOwnedBy(chosen);
-
-  const where = surfaces[surfaceId]?.ccs ?? {};
-
-  for (const c of mine) {
-    const role = c.comments.filter(t => t.startsWith(chosen + '.'))
-                           .map(t => t.slice(chosen.length + 1)).join(', ');
-    // Nothing lights up for a CC this box has no knob for, so the row says so
-    // rather than leaving the picture looking broken.
-    const off = c.kind === 'cc' && !where[c.number] ? ' \u00b7 not on this box' : '';
-    box.append(infoRow(`${c.kind} ${c.number}`, `${role} \u00b7 ${c.value}${off}`));
-  }
-
-  if (!mine.length) box.append(infoRow('driven by', 'nothing on the box'));
-
-  if (asEffect) {
-    // An effect is not plugged into anything, so what it has instead of a
-    // list of users is the list of slots it offers.
-    const slots = slotKeys(chosen).map(slotOf);
-    box.append(infoRow('slots', slots.join(', ') || 'none'));
-  } else {
-    box.append(infoRow('used by', usedBy(chosen).join(', ') || 'nothing'));
-  }
-
-  box.append(changesList());
 }
 
 // ---- Audio ---------------------------------------------------------------
@@ -1962,7 +1884,7 @@ async function drawSystemPage() {
     box.append(row);
     box.append(infoRow('controls mapped',
                        Object.keys(surfaces[surfaceId]?.ccs ?? {}).length));
-    box.append(knobDiagram());
+    box.append(surfaceMap());
   } else {
     box.append(infoRow('bank size', rig.size));
     box.append(infoRow('playing', rig.selected === null ? '\u2014' : `preset ${rig.selected}`));

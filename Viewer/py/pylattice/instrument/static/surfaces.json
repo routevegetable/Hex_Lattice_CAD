@@ -2,6 +2,7 @@
   "akai-mpd232": {
     "name": "Akai MPD232",
     "svg": "/static/akai-mpd232.svg",
+    "controls_svg": "/static/akai-mpd232.controls.svg",
     "ccs": {
       "12": "F1",
       "13": "F2",
@@ -62,6 +63,7 @@
   "beatstep-pro": {
     "name": "Arturia BeatStep Pro",
     "svg": "/static/beatstep-pro.svg",
+    "controls_svg": "/static/beatstep-pro.controls.svg",
     "ccs": {
       "10": "KA1",
       "74": "KA2",

@@ -10,6 +10,9 @@
    leave behind. Firefox understands it with no flags or devtools. */
 html { zoom: 2; }
 
+/* the knob popup's height, which every page leaves free at its end */
+:root { --ccbar-height: 40px; }
+
 html, body { height: 100%; margin: 0; overscroll-behavior: none; }
 body { font: 14px/1.25 system-ui, sans-serif; color: #eee; background: #111;
        user-select: none; }
@@ -118,6 +121,8 @@ header .tabs button.on { background: #24334d; color: #fff;
 /* the slot list, and the modal that covers exactly it */
 main { flex: 1; position: relative; overflow: hidden; }
 .page { position: absolute; inset: 0; overflow-y: auto; }
+/* room at the end of every page for the knob popup, so it never covers the last of it */
+.page::after { content: ''; display: block; height: var(--ccbar-height); }
 
 .slot { border-bottom: 1px solid #2a2a2a; background: #161616; }
 .slot > .row { display: flex; align-items: center; gap: .4rem;
@@ -223,7 +228,7 @@ input[type=range] { flex: 1; min-width: 5rem; max-width: 12rem; height: 24px;
    modal too - you can be turning knobs while browsing the field picker. */
 .ccbar { position: absolute; left: 0; right: 0; bottom: 0; z-index: 6;
          display: flex; align-items: center; gap: .5rem;
-         min-height: 40px; padding: .2rem .5rem;
+         height: var(--ccbar-height); padding: .2rem .5rem;
          background: #0d1115; border-top: 1px solid #39414d;
          font-variant-numeric: tabular-nums; }
 .ccbar[hidden] { display: none; }
@@ -237,19 +242,32 @@ input[type=range] { flex: 1; min-width: 5rem; max-width: 12rem; height: 24px;
           color: #fff; font-size: 1.05rem; font-weight: 600; }
 #cc-num { flex: none; color: #6d7681; font-size: .75rem; letter-spacing: .03em; }
 
-/* a picture of the box: two rows of eight, with whatever the chosen field
-   listens to lit up */
-.surface { padding: .5rem; border-bottom: 1px solid #2a2a2a; }
+/* a picture of the box, with each control the effect uses lit in its owner's
+   colour, and beside it the key of owners to colours */
+.surface { display: flex; align-items: flex-start; gap: .75rem; padding: .5rem;
+           border-bottom: 1px solid #2a2a2a; }
+.surface .picture { flex: 1; min-width: 0; }
 .surface .box { display: block; width: 100%; max-height: 190px; }
 .box .shell { fill: #14181d; stroke: #22272e; }
 .box .cap { fill: #20262e; stroke: #39414d; }
+.box .track { fill: #0f1216; stroke: #2a3039; }
+.box .ring { fill: none; stroke: #2a3039; stroke-width: 3; }
+.box .section { fill: #6d7681; font-size: 10px; letter-spacing: .12em;
+                text-transform: uppercase; font-family: system-ui, sans-serif; }
 .box .pointer { stroke: #6d7681; stroke-width: 2; stroke-linecap: round; }
 .box .tag { fill: #6d7681; font-size: 9px; text-anchor: middle;
             font-family: system-ui, sans-serif; }
-/* what the chosen field listens to */
-.box .lit .cap { fill: #24334d; stroke: #6a8fd0; stroke-width: 2; }
-.box .lit .pointer { stroke: #cfe3ff; }
-.box .lit .tag { fill: #cfe3ff; }
+/* --owner is the colour of whatever the control belongs to */
+.box .lit .cap { fill: color-mix(in srgb, var(--owner) 30%, #20262e);
+                 stroke: var(--owner); stroke-width: 2; }
+.box .lit .pointer { stroke: var(--owner); }
+.box .lit .tag { fill: var(--owner); }
+.surface .key { flex: none; max-width: 40%; margin: 0; padding: 0; list-style: none;
+                font-size: .8rem; color: #cde; }
+.surface .key li { display: flex; flex-wrap: wrap; align-items: center; padding: .15rem 0; }
+.surface .key li::before { content: ''; flex: none; width: .75rem; height: .75rem;
+                           margin-right: .4rem; background: var(--owner); }
+.surface .key small { flex-basis: 100%; padding-left: 1.15rem; color: #666; }
 .surface select { background: #20262e; color: #cde; border: 1px solid #39414d;
                   font: inherit; font-size: .85rem; padding: .15rem .3rem; }
 
