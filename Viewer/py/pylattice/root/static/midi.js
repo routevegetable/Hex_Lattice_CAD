@@ -1,7 +1,9 @@
 // The MIDI router's two inputs: the track input, whose notes and CCs go to the
 // instrument, and the sync source, whose clock goes to every output. Each lists
 // every input there is, and the one chosen if it is not there; one tap chooses.
+// The sync source can be DJ Link too, which is not a port.
 const SCREEN = 'MIDI';
+const DJ_LINK = 'DJ Link';
 const POLL_MS = 2000;
 
 const lists = {
@@ -24,11 +26,12 @@ function row(role, name, label, detail, present = true) {
 }
 
 async function refresh() {
-  const { inputs, ...picked } = await (await fetch('/midi')).json();
+  const { inputs, manual_sync, ...picked } = await (await fetch('/midi')).json();
   chosen = picked;
   for (const [role, list] of Object.entries(lists)) {
     list.replaceChildren(
       row(role, null, 'None', 'nothing'),
+      ...(role === 'sync_source' ? [row(role, DJ_LINK, DJ_LINK, 'players on the network')] : []),
       ...inputs.map(({ name, label, present }) =>
         row(role, name, label, present ? name : `${name} - not connected`, present)));
   }

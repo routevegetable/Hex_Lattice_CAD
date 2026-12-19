@@ -29,13 +29,15 @@ from urllib.request import urlopen
 import mido
 import uvicorn
 import webview
-from fastapi import FastAPI, HTTPException
+from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from pylattice import config
 from pylattice.examples.midi import is_connection, is_loopback, port_key
-from pylattice.config import Geometry, MidiConfig
+from pylattice.config import DJ_LINK, DjLinkConfig, Geometry, MidiConfig
+from pylattice.dj_link import STATUS as DJ_LINK_STATUS
+from pylattice.midi_router import MANUAL_SIGNAL, MANUAL_SYNC, song_beat
 from pylattice.root.supervisor import Supervisor
 
 STATIC = Path(__file__).parent / "static"
@@ -48,7 +50,8 @@ POLL_TIMEOUT = 0.5      # seconds the instrument's /status gets to answer
 
 class WindowApi:
     """What the window's pages may call, as window.pywebview.api: the root page
-    opens the instrument UI, and the instrument UI pets the watchdog and goes home.
+    opens the instrument UI and shows the song position, and the instrument UI
+    pets the watchdog and goes home.
     A page goes to the address it is given itself, so the call has returned
     before the page goes."""
 
@@ -58,6 +61,11 @@ class WindowApi:
     def open_instrument(self) -> str:
         """The instrument UI's address, for the page to go to."""
         return self._shell.open_instrument()
+
+    def song_beat(self) -> tuple[int, float] | None:
+        """The MIDI outputs' last beat, and when it went in seconds since the
+        epoch (see midi_router)."""
+        return song_beat()
 
     def wd_pet(self):
         """The instrument answered the page."""
@@ -145,7 +153,7 @@ def close_on_sigterm():
 
 
 def make_app(shell: Shell, instrument: Supervisor, gateway: Supervisor,
-             status_url: str) -> FastAPI:
+             router: Supervisor, status_url: str) -> FastAPI:
     app = FastAPI(title="lattice root")
 
     # WebKit keeps pages and scripts it has no instructions for, so ask it to check.
@@ -217,12 +225,13 @@ def make_app(shell: Shell, instrument: Supervisor, gateway: Supervisor,
     def read_midi() -> dict:
         """The MIDI router's track input and sync source, and the inputs to
         choose them from - each device mido lists but the loopback, and the ones
-        lattice-config.json names if they are not listed."""
+        lattice-config.json names if they are not listed. DJ Link is not a port,
+        so not among them."""
         midi = config.load().midi
         present = {port_key(name) for name in mido.get_input_names()
                    if not is_loopback(name) and not is_connection(name)}
-        chosen = {midi.track_input, midi.sync_source} - {None}
-        return {**asdict(midi),
+        chosen = {midi.track_input, midi.sync_source} - {None, DJ_LINK}
+        return {**asdict(midi), "manual_sync": MANUAL_SYNC.exists(),
                 "inputs": [{"name": key, "present": key in present,
                             "label": MIDI_LABELS.get(key.split(":")[-1], key.split(":")[-1])}
                            for key in sorted(present | chosen)]}
@@ -234,6 +243,33 @@ def make_app(shell: Shell, instrument: Supervisor, gateway: Supervisor,
         saved.midi = midi
         config.save(saved)
         return midi
+
+    @app.put("/manual-sync")
+    def write_manual_sync(on: bool = Body(embed=True)) -> dict[str, bool]:
+        """Latch manual sync down or let it up, and tell the router at once."""
+        if on:
+            MANUAL_SYNC.touch()
+        else:
+            MANUAL_SYNC.unlink(missing_ok=True)
+        status = router.status()
+        if status.state == "running":
+            os.kill(status.pid, MANUAL_SIGNAL)
+        return {"on": on}
+
+    @app.get("/dj-link")
+    def read_dj_link() -> dict:
+        """The player DJ Link sync follows, and the devices the MIDI router sees
+        on the network while DJ Link is the sync source."""
+        seen = json.loads(DJ_LINK_STATUS.read_text()) if DJ_LINK_STATUS.exists() else {}
+        return {**asdict(config.load().dj_link), "devices": seen.get("devices", [])}
+
+    @app.put("/dj-link")
+    def write_dj_link(dj_link: DjLinkConfig) -> DjLinkConfig:
+        """Set the player to follow in lattice-config.json; the router follows within a second."""
+        saved = config.load()
+        saved.dj_link = dj_link
+        config.save(saved)
+        return dj_link
 
     @app.get("/geometry")
     def read_geometry() -> Geometry:
@@ -272,12 +308,13 @@ def main():
                                      *(arg for iface in args.gateway_iface
                                        for arg in ("--iface", iface))])
     router = Supervisor("router", [sys.executable, "-m", "pylattice.midi_router"])
+    MANUAL_SYNC.unlink(missing_ok=True)
 
     for child in (router, instrument, gateway):
         atexit.register(child.stop)
         child.start()
 
-    server = uvicorn.Server(uvicorn.Config(make_app(shell, instrument, gateway,
+    server = uvicorn.Server(uvicorn.Config(make_app(shell, instrument, gateway, router,
                                                     urljoin(args.instrument, "/status")),
                                            host="127.0.0.1", port=args.port, log_level="warning"))
     threading.Thread(target=server.run, name="root-api", daemon=True).start()

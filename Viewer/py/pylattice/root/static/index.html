@@ -44,6 +44,17 @@
   .diagram .ctl:active rect { fill: #24334d; }
   .diagram .ctl text { fill: #dee; font-size: 15px; text-anchor: middle; dominant-baseline: central; }
   .diagram .ctl.off { opacity: .35; pointer-events: none; }
+
+  /* manual sync: a latching button, lit while down */
+  .diagram .latch { cursor: pointer; }
+  .diagram .latch rect { fill: #1a1f26; stroke: #333; stroke-width: 2; }
+  .diagram .latch text { fill: #dee; font-size: 16px; text-anchor: middle; dominant-baseline: central; }
+  .diagram .latch.on rect { fill: #24334d; stroke: #6a8fd0; }
+
+  /* the outputs' beats sliding left past the arrow under manual sync */
+  .diagram #beat-grid line { stroke: #8c8; stroke-width: 2; }
+  .diagram #beat-arrow { fill: #8c8; }
+  .diagram .beats.off { display: none; }
   .diagram .state { fill: #8d96a3; font-size: 13px; text-anchor: middle; }
   .diagram .state.running { fill: #8c8; }
 </style>
@@ -78,9 +89,15 @@
       <line class="link" x1="635" y1="185" x2="635" y2="90"/>
       <text class="label side" x="643" y="142">Hexnet</text>
 
-      <g class="node" data-screen="MIDI"><rect x="20" y="20" width="150" height="70"/><text id="sync-source" x="95" y="55">…</text></g>
+      <g class="node" id="sync-node" data-screen="MIDI"><rect x="20" y="20" width="150" height="70"/><text id="sync-source" x="95" y="55">…</text></g>
       <g class="node" data-screen="MIDI"><rect x="20" y="185" width="150" height="70"/><text x="95" y="220">MIDI</text></g>
       <g class="node" data-screen="MIDI"><rect x="20" y="350" width="150" height="70"/><text id="track-input" x="95" y="385">…</text></g>
+      <g class="latch" id="manual-sync"><rect x="290" y="30" width="150" height="50" rx="6"/><text x="365" y="55">Manual sync</text></g>
+      <g class="beats off" id="beats">
+        <clipPath id="beat-clip"><rect x="290" y="88" width="150" height="16"/></clipPath>
+        <g id="beat-grid" clip-path="url(#beat-clip)"></g>
+        <path id="beat-arrow" d="M365 106 l-6 9 h12 z"/>
+      </g>
       <g class="node off" id="instrument"><rect x="290" y="185" width="150" height="70"/><text x="365" y="220">Instrument</text></g>
       <g class="node off" id="gateway" data-screen="Hexnet Gateway"><rect x="560" y="185" width="150" height="70"/><text x="635" y="220">Hexnet Gateway</text></g>
       <g class="node" data-screen="Lattice"><rect x="560" y="20" width="150" height="70"/><text x="635" y="55">Lattice</text></g>
@@ -98,6 +115,10 @@
     <div id="midi-track"></div>
     <h2>Sync source</h2>
     <div id="midi-sync"></div>
+  </section>
+  <section data-screen="DJ Link" class="midi" hidden>
+    <h2>Follow</h2>
+    <div id="dj-link-follow"></div>
   </section>
   <section data-screen="Hexnet Gateway" class="gw" hidden>
     <div class="gw-grid" id="gw-grid"></div>
@@ -160,13 +181,83 @@ for (const ctl of document.querySelectorAll('.ctl'))
     refresh(ctl.dataset.child);
   };
 
-// Name the sync source and the track input in their boxes.
+// Name the sync source and the track input in their boxes. DJ Link's box opens
+// its own screen rather than the MIDI one.
+let midi = null;
 async function refreshMidi() {
   const { inputs, ...chosen } = await (await fetch('/midi')).json();
-  const label = name => inputs.find(input => input.name === name)?.label ?? 'None';
+  midi = chosen;
+  document.getElementById('manual-sync').classList.toggle('on', chosen.manual_sync);
+  const label = name => name === 'DJ Link' ? name
+    : inputs.find(input => input.name === name)?.label ?? 'None';
   document.getElementById('sync-source').textContent = label(chosen.sync_source);
   document.getElementById('track-input').textContent = label(chosen.track_input);
+  document.getElementById('sync-node').dataset.screen =
+    chosen.sync_source === 'DJ Link' ? 'DJ Link' : 'MIDI';
 }
+
+// Manual sync latches down on one tap and up on the next.
+document.getElementById('manual-sync').onclick = async () => {
+  await fetch('/manual-sync', {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ on: !midi.manual_sync }),
+  });
+  refreshMidi();
+};
+
+// The MIDI outputs' beats under manual sync: a line a beat, sliding left past
+// the arrow. The window's API gives the last beat and when it went; between
+// beats the position runs on at the time between the last two, for at most
+// one beat, so it stops at the next line when the clock does.
+const BEAT_PX = 30;         // between beat lines
+const ARROW_X = 365;
+const GRID_HALF = 75;       // the grid's half width
+const POLL_MS = 100;
+const EASE = 0.2;           // how much of the way to where it should be each frame
+const grid = document.getElementById('beat-grid');
+const lines = Array.from({ length: 2 * GRID_HALF / BEAT_PX + 2 }, () => {
+  const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+  line.setAttribute('y1', 90);
+  line.setAttribute('y2', 104);
+  return grid.appendChild(line);
+});
+let last = null;            // { beat, at } with at in ms since the epoch
+let period = null;          // ms a beat
+let shown = null;           // beats drawn
+
+async function pollBeat() {
+  const heard = await window.pywebview.api.song_beat();
+  document.getElementById('beats').classList.toggle('off', heard === null);
+  if (heard === null) {
+    last = null;
+    return;
+  }
+  const [beat, at] = [heard[0], heard[1] * 1000];
+  if (last && beat === last.beat + 1) period = at - last.at;
+  last = { beat, at };
+}
+
+function drawBeats() {
+  requestAnimationFrame(drawBeats);
+  if (!last) return;
+  const since = period ? Math.min((Date.now() - last.at) / period, 1) : 0;
+  const target = last.beat + since;
+  // Eased toward small corrections; a jump, as at a resync, is drawn at once.
+  shown = shown === null || Math.abs(target - shown) > 1 ? target : shown + (target - shown) * EASE;
+  const first = Math.floor(shown - GRID_HALF / BEAT_PX);
+  lines.forEach((line, i) => {
+    const x = ARROW_X + (first + i - shown) * BEAT_PX;
+    line.setAttribute('x1', x);
+    line.setAttribute('x2', x);
+  });
+}
+
+function showBeats() {
+  setInterval(pollBeat, POLL_MS);
+  requestAnimationFrame(drawBeats);
+}
+if (window.pywebview?.api) showBeats();
+else window.addEventListener('pywebviewready', showBeats);
 
 const refreshAll = () => { refresh('instrument'); refresh('gateway'); refreshMidi(); };
 refreshAll();
@@ -175,3 +266,4 @@ setInterval(refreshAll, 1000);
 <script type="module" src="/static/gateway.js"></script>
 <script type="module" src="/static/lattice.js"></script>
 <script type="module" src="/static/midi.js"></script>
+<script type="module" src="/static/dj-link.js"></script>

@@ -29,6 +29,10 @@ dependencies = [
     "pygobject; sys_platform == 'linux'",
     # The gateway the root runs, as python -m hexnet.gateway.
     "hexnet",
+    # beat-link, for DJ Link sync in the MIDI router: a JVM in the process, and
+    # the JVM itself. The jars come from pylattice.dj_link.jars.
+    "jpype1; platform_python_implementation == 'CPython'",
+    "jdk4py",
 ]
 
 [tool.uv]
@@ -50,4 +54,4 @@ hexnet = { git = "ssh://git@github.com/routevegetable/Hex_Lattice_Firmware.git" 
 include = ["pylattice*"]
 
 [tool.setuptools.package-data]
-pylattice = ["py.typed", "instrument/static/*", "instrument/static/mobile-ui/*", "root/static/*"]            # PEP 561: let consumers' type checkers use our annotations
+pylattice = ["py.typed", "instrument/static/*", "instrument/static/mobile-ui/*", "root/static/*", "dj_link/jars/*.jar"]            # PEP 561: let consumers' type checkers use our annotations

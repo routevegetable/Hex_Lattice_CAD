@@ -29,6 +29,9 @@ ENV UV_PYTHON=cpython-3.11 \
 
 WORKDIR /opt/lattice
 COPY py/pyproject.toml py/setup.py py/uv.lock py/README.md ./
+# beat-link's jars from Maven Central, which the install then carries as package data.
+COPY py/pylattice/dj_link/jars.py ./pylattice/dj_link/
+RUN uv run --no-project python pylattice/dj_link/jars.py
 COPY py/pylattice ./pylattice
 # GitHub's host keys, so ssh trusts it without asking.
 COPY embedded/known_hosts /etc/ssh/ssh_known_hosts
