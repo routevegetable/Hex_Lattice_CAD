@@ -22,4 +22,4 @@ class LightAllFibers(Effect):
             if val > 0.001:
                 color = hsv(self.hue.get(now, end), self.sat.get(now, end), val)
                 for i in range(4):
-                    lattice[end][i] = list(color)
+                    lattice[end][i] = color

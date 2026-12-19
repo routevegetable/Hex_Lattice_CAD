@@ -34,7 +34,7 @@ class BisexualSpin(Effect):
 
                 hue = vary(now, 0.66, 1.02, period, f + i*0.05)
                 #print(hue)
-                col = list(hsv(hue, 1, val))
+                col = hsv(hue, 1, val)
                 lattice[end][i] = col
                 lattice[end.lr()[0]][i] = col
 

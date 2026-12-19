@@ -19,6 +19,12 @@ class LatticeWriter:
             for _ in range(0, self._cols)
         ]
 
+        # The furthest right modules' C3 edges are the first modules' C1 edges
+        for y in range(0, self._rows):
+            end_mf = self._module_frames[self._cols-1][y]
+            start_mf = self._module_frames[0][y]
+            end_mf.edges[ModuleEdge.C3] = start_mf.edges[ModuleEdge.C1]
+
     def __getitem__(self, end: EndRef) -> EndFrame:
         return self.get_end_frame(end)
 
@@ -30,20 +36,12 @@ class LatticeWriter:
 
     # Send all module frames to their modules
     def show(self):
-        
-        # Populate the C3 edges on the furthest right modules
-        for y in range(0, self._rows):
-            end_mf = self._module_frames[self._cols-1][y]
-            start_mf = self._module_frames[0][y]
-            end_mf.edges[ModuleEdge.C3] = start_mf.edges[ModuleEdge.C1]
-        
         for x in range(0, self._cols):
             for y in range(0, self._rows):
                 channel_data = self._fmt.serialize(self._module_frames[x][y])
                 self._client.send(x, y, channel_data)
 
     def clear(self):
-        self._module_frames = [
-            [ModuleFrame.blank() for _ in range(0, self._rows)]
-            for _ in range(0, self._cols)
-        ]
+        for column in self._module_frames:
+            for module_frame in column:
+                module_frame.clear()

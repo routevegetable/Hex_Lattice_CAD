@@ -54,7 +54,7 @@ def make_zap_edge(end: EndRef, lattice: LatticeWriter):
 
             if v > 0.001:
                 # This end
-                lattice[end][idx] = [*hsv(hue, s, v)]
+                lattice[end][idx] = hsv(hue, s, v)
 
                 # Other end
                 #lattice[end.other()][idx] = [*hsv(hue, s, v)]

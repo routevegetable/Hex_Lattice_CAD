@@ -11,11 +11,11 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from enum import IntEnum
-from typing import Dict, List, Tuple
+from typing import Dict, List, Sequence, Tuple
 
 from .graph import EdgeClass, EndRef
 
-RGB = List[float]  # [r, g, b]
+RGB = Sequence[float]  # (r, g, b), read only once stored
 EndFrame = List[RGB]  # 4 filaments
 
 
@@ -61,6 +61,10 @@ class EdgeFrame:
 CHANNELS = 4
 PIXELS_PER_EDGE = 8
 
+# A black filament, and an end of four of them.
+BLACK = (0.0, 0.0, 0.0)
+BLACK_END = (BLACK,) * 4
+
 
 class ModuleFrame:
     """12 edges (A1..F2), each with a top and bottom end of 4 filament RGBs."""
@@ -87,6 +91,12 @@ class ModuleFrame:
                 for _ in range(12 + 1) # + 1 is the magic C3 edge
             ]
         )
+
+    def clear(self):
+        """Set every filament to black in the frame's existing lists."""
+        for edge in self.edges:
+            edge.ends.top[:] = BLACK_END
+            edge.ends.bottom[:] = BLACK_END
 
     def get_end_frame(self, er: EndRef) -> EndFrame:
         # Get the edges for this edge class

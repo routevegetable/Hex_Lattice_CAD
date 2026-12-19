@@ -39,14 +39,14 @@ def wobble(now: Event, lattice: LatticeWriter, edge: EdgeRef, p: int, amp: float
     #print(value)
     # Center
     if center_brightness > 0.001:
-        c = list(hsv(hue, sat, center_brightness))
+        c = hsv(hue, sat, center_brightness)
         idx = (filament_offset)
         lattice[end][idx] = c
         lattice[other][idx] = c
     
     # Middle
     if middle_brightness > 0.001:
-        c = list(hsv(hue, sat, middle_brightness))
+        c = hsv(hue, sat, middle_brightness)
         idx = (filament_offset + (1 if y > 0 else 2)) % 4
         lattice[end][idx] = c
         lattice[other][idx] = c

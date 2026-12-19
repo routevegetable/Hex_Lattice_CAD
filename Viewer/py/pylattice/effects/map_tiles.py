@@ -43,7 +43,7 @@ class MapTiles(Effect):
                 if v < 0.001:
                     continue
 
-                col = list(hsv(h, s, v))
+                col = hsv(h, s, v)
                 lattice[end][filament_idx] = col
                 lattice[end.other()][filament_idx] = col
 

@@ -92,7 +92,5 @@ class Sparks(Effect):
                     if v <= 0.001:
                         continue
 
-                    color = list(
-                        hsv(self.hue.get(now, side_end), self.sat.get(now, side_end), v)
-                    )
+                    color = hsv(self.hue.get(now, side_end), self.sat.get(now, side_end), v)
                     lattice[side_end][fiber] = color

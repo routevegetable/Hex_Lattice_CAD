@@ -47,7 +47,7 @@ class CCHueMap(ColorMap):
 
     def get(self, v: float, y: float) -> RGB:
         h = self._hue().data / 127
-        return list(hsv(h, 1, v))
+        return hsv(h, 1, v)
 
 
 class CCHueSatMap(ColorMap):
@@ -63,7 +63,7 @@ class CCHueSatMap(ColorMap):
     def get(self, s: float, y: float) -> RGB:
         h = self._hue().data / 127
         v = self._value().data / 127
-        return list(hsv(h, s, v))
+        return hsv(h, s, v)
 
 
 class CCRgbMap(ColorMap):
