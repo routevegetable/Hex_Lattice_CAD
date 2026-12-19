@@ -1921,8 +1921,6 @@ async function drawSystemPage() {
   if (section === 'stats') {
     const s = await get('/stats');
     box.append(infoRow('frame rate', `${s.fps.toFixed(1)} fps`));
-    box.append(infoRow('render', `${s.render_ms.toFixed(2)} ms`));
-    box.append(infoRow('gc', `${s.gc_ms.toFixed(2)} ms`));
     box.append(infoRow('fields', rig.fields.length));
     box.append(infoRow('effects', Object.keys(rig.effects).length));
     box.append(infoRow('slots', Object.values(rig.effects)
@@ -1932,25 +1930,9 @@ async function drawSystemPage() {
     const slots = Object.entries(s.slots ?? {});
     const load = slots.reduce((ms, [, t]) => ms + t.mean * t.calls / 1000, 0);
 
-    // Against the whole second, not one frame: a slot's cost is what it adds
-    // up to over all the frames it was asked in.
-    const spent = s.render_ms * s.fps;
-
+    box.append(frameTimes(s));
     box.append(infoRow('slots measured', slots.length));
-
-    const percent = spent / 10;
-    const rendering = infoRow('rendering',
-        `${spent.toFixed(0)} ms of every second \u00b7 ${percent.toFixed(0)}%`);
-    const track = document.createElement('div');
-    track.className = 'usage';
-    const bar = document.createElement('div');
-    bar.style.width = `${percent.toFixed(1)}%`;
-    track.append(bar);
-    rendering.append(track);
-    box.append(rendering);
-
-    box.append(infoRow('their share', `${load.toFixed(2)} ms`
-        + (spent ? ` \u00b7 ${(100 * load / spent).toFixed(0)}% of it` : '')));
+    box.append(infoRow('their share', `${load.toFixed(2)} ms of every second`));
     box.append(timingTable(slots));
   } else if (section === 'midi') {
     for (const c of controls) {
@@ -2052,6 +2034,30 @@ function timingTable(slots) {
   }
 
   return table;
+}
+
+// Frames a second by how long they took to render, as a bar per bucket left to
+// right, each bar that bucket's share of all frames, its ms written up it.
+function frameTimes(s) {
+  const chart = document.createElement('div');
+  chart.className = 'frame-times';
+  const edges = s.frame_buckets_ms;
+  const total = s.frames.reduce((sum, n) => sum + n, 0);
+  s.frames.forEach((n, i) => {
+    const column = document.createElement('div');
+    column.className = 'bucket';
+    column.title = `${n.toFixed(1)} frames a second`;
+    const bar = document.createElement('div');
+    bar.className = 'bar';
+    bar.style.height = `${total ? (100 * n / total).toFixed(1) : 0}%`;
+    const label = document.createElement('span');
+    label.textContent = i === 0 ? `<${edges[0]} ms`
+                      : i === edges.length ? `${edges[i - 1]}+ ms`
+                      : `${edges[i - 1]}\u2013${edges[i]} ms`;
+    column.append(bar, label);
+    chart.append(column);
+  });
+  return chart;
 }
 
 async function drawStats() {

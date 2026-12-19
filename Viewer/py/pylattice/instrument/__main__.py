@@ -1,5 +1,6 @@
 # Waves effect
 from collections.abc import Iterable
+import bisect
 import gc
 import math
 import sys
@@ -33,7 +34,7 @@ from pylattice.instrument.api import serve
 from pylattice.instrument.fields import FIELDS, OPERATORS, spectrum
 from pylattice.instrument.bank import BANK
 from pylattice.instrument.hardware import graph, lattice, midi
-from pylattice.instrument.console import Console
+from pylattice.instrument.console import FRAME_BUCKETS_MS, Console
 from pylattice.instrument.patch import Patch
 from pylattice.instrument.types import Effect
 
@@ -112,8 +113,8 @@ gc_step = getattr(gc, "collect_step", None) or (lambda: gc.collect(0))
 frames = 0
 counted_from = Event.for_now()
 
-render_len = 0
-gc_len = 0
+# This second's frames, by which FRAME_BUCKETS_MS bucket their render time fell in.
+frame_counts = [0] * (len(FRAME_BUCKETS_MS) + 1)
 
 while not CONSOLE.exit_requested():
     t0 = time.time_ns()
@@ -140,18 +141,16 @@ while not CONSOLE.exit_requested():
     dt_gc = time.time_ns() - t1
 
     frames += 1
-    render_len += dt_render
-    gc_len += dt_gc
+    frame_counts[bisect.bisect_right(FRAME_BUCKETS_MS, (dt_render + dt_gc) / 1000000)] += 1
 
-    # Means over the second, in ms per frame.
+    # Per second over the second just gone.
     elapsed = now.when - counted_from.when
     if elapsed >= 1000:
         fps = frames * 1000 / elapsed
-        render_ms = render_len / frames / 1000000
-        gc_ms = gc_len / frames / 1000000
-        print(f"{fps:.1f} fps (Render: {render_ms:.2f}ms GC: {gc_ms:.2f}ms)")
-        CONSOLE.set_stats(fps, render_ms, gc_ms)
-        frames = render_len = gc_len = 0
+        print(f"{fps:.1f} fps, frames by ms {FRAME_BUCKETS_MS}: {frame_counts}")
+        CONSOLE.set_stats(fps, [n * 1000 / elapsed for n in frame_counts])
+        frames = 0
+        frame_counts = [0] * (len(FRAME_BUCKETS_MS) + 1)
         counted_from = now
 
     # To sec

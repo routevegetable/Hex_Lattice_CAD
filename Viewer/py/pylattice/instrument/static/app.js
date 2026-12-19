@@ -209,7 +209,7 @@ function drawControls() {
 async function drawStats() {
   const s = await get('/stats');
   document.getElementById('stats').textContent =
-    `${s.fps.toFixed(1)} fps · render ${s.render_ms.toFixed(2)}ms · gc ${s.gc_ms.toFixed(2)}ms`;
+    `${s.fps.toFixed(1)} fps`;
 }
 
 // Knobs move under us, so refresh the Patch too - but not while a tile is open,

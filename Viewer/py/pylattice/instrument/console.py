@@ -18,12 +18,21 @@ from pylattice.instrument.patch import Patch, PresetBank, named
 from pylattice.instrument.types import Effect
 
 
+# Upper edges of the frame time buckets, in ms; the last bucket is everything above 64.
+FRAME_BUCKETS_MS = (2, 4, 8, 16, 32, 64)
+
+# How far each second's frame counts move the buckets' averages.
+FRAME_EMA = 0.2
+
+
 @dataclass
 class Stats:
     """How the render loop is doing."""
     fps: float = 0.0
-    render_ms: float = 0.0
-    gc_ms: float = 0.0
+
+    # Frames a second whose render took each bucket's time, averaged over seconds.
+    frame_buckets_ms: tuple[int, ...] = FRAME_BUCKETS_MS
+    frames: list[float] = field(default_factory=lambda: [0.0] * (len(FRAME_BUCKETS_MS) + 1))
 
     # What each slot's buffer fills cost, by "effect.slot", for the slots that were
     # asked for something in the second just gone. Microseconds.
@@ -354,15 +363,19 @@ class Console:
 
     def get_stats(self) -> Stats:
         with self.lock:
-            return Stats(self._stats.fps, self._stats.render_ms,
-                         self._stats.gc_ms, dict(self._stats.slots))
+            return Stats(self._stats.fps, frames=list(self._stats.frames),
+                         slots=dict(self._stats.slots))
 
-    def set_stats(self, fps: float, render_ms: float, gc_ms: float):
+    def set_stats(self, fps: float, frames: list[float]):
         """Take the loop's numbers for the second just gone, and close off the
         slots' own second at the same time - called once a second, which is
-        what makes it the window everything here is measured over."""
+        what makes it the window everything here is measured over.
+
+        `frames` is that second's frames per bucket of FRAME_BUCKETS_MS."""
         with self.lock:
-            self._stats = Stats(fps, render_ms, gc_ms, self._slot_timings())
+            averaged = [ema + FRAME_EMA * (n - ema)
+                        for ema, n in zip(self._stats.frames, frames)]
+            self._stats = Stats(fps, frames=averaged, slots=self._slot_timings())
 
     def _slot_timings(self) -> dict[str, Timing]:
         """Every slot that was asked for something this second, by
